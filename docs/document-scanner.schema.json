@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Care+ synthetic document extraction result 1.0",
+  "description": "Local provisional contract. Span and source integrity are checked by the application validator.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "extractionVersion",
+    "sourceVerification",
+    "documentType",
+    "source",
+    "processor",
+    "page",
+    "fields",
+    "review"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "extractionVersion": {
+      "const": "labeled-spans-v1"
+    },
+    "sourceVerification": {
+      "const": "ocr-transcript-only"
+    },
+    "documentType": {
+      "enum": [
+        "PRESCRIPTION",
+        "MEDICAL_REPORT"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "mediaType",
+        "pages",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "mediaType": {
+          "const": "image/png"
+        },
+        "pages": {
+          "const": 1
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        }
+      }
+    },
+    "processor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine",
+        "model",
+        "modelDigest"
+      ],
+      "properties": {
+        "engine": {
+          "$ref": "#/$defs/processorLabel"
+        },
+        "model": {
+          "$ref": "#/$defs/processorLabel"
+        },
+        "modelDigest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "state",
+        "text"
+      ],
+      "properties": {
+        "number": {
+          "const": 1
+        },
+        "state": {
+          "enum": [
+            "readable",
+            "partial",
+            "unreadable"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24000
+        }
+      }
+    },
+    "fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "documentDate",
+        "diagnosis",
+        "requestedService",
+        "medications"
+      ],
+      "properties": {
+        "documentDate": {
+          "$ref": "#/$defs/field"
+        },
+        "diagnosis": {
+          "$ref": "#/$defs/field"
+        },
+        "requestedService": {
+          "$ref": "#/$defs/field"
+        },
+        "medications": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "items"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "present",
+                "missing",
+                "ambiguous",
+                "unreadable",
+                "withheld"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "$ref": "#/$defs/medication"
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "state": {
+                    "const": "present"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "items": {
+                    "minItems": 1
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "state": {
+                    "enum": [
+                      "missing",
+                      "unreadable",
+                      "withheld"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "items": {
+                    "maxItems": 0
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required",
+        "reasons"
+      ],
+      "properties": {
+        "required": {
+          "const": true
+        },
+        "reasons": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "SYNTHETIC_REVIEW",
+              "MISSING_FIELDS",
+              "AMBIGUOUS_FIELDS",
+              "UNREADABLE_FIELDS",
+              "DOCUMENT_INSTRUCTION",
+              "OCR_TRUNCATED",
+              "ORPHAN_MEDICATION_ATTRIBUTES",
+              "MEDICATION_LIMIT"
+            ]
+          },
+          "contains": {
+            "const": "SYNTHETIC_REVIEW"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "processorLabel": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$"
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page",
+        "line",
+        "start",
+        "end",
+        "quote"
+      ],
+      "properties": {
+        "page": {
+          "const": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24000
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23999
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24000
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24000
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "present",
+            "missing",
+            "ambiguous",
+            "unreadable",
+            "withheld"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "evidence": {
+                "minItems": 1,
+                "maxItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "ambiguous"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "withheld"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "medication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "strength",
+        "unit",
+        "quantity",
+        "dosage"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/field"
+        },
+        "strength": {
+          "$ref": "#/$defs/field"
+        },
+        "unit": {
+          "$ref": "#/$defs/field"
+        },
+        "quantity": {
+          "$ref": "#/$defs/field"
+        },
+        "dosage": {
+          "$ref": "#/$defs/field"
+        }
+      }
+    }
+  }
+}

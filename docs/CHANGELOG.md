@@ -101,3 +101,8 @@
 - Nagy approved the bounded, synthetic, local-only model integration after architecture review. [PR #16](https://github.com/Nagy-API/TPA-AI-Euro/pull/16) squash-merged into `main`, SHA `b44596071798aeee1fac6e1162022754e8185c81`. No deployment, branch deletion or paid API calls.
 - GitHub-hosted Node tests and docs validator passed on the resulting merge commit. Known limitation: first fresh 24-case grounding holdout yielded 11/12 required coverage lookups and 0 wrong/unauthorized lookups in those cases; the system clarified a valid CBC paraphrase.
 - Updated root status/hand-off docs for merged local Ollama experiment and local-only browser trial. Real identity, policy APIs, WhatsApp, production hardening and broader model accuracy remain out of scope.
+
+## 2026-11-29 — Care+ Smart Document Scanner (isolated local branch)
+
+- Added a synthetic one-page PNG scanner CLI with bounded validation, installed GLM-OCR transcription, schema-validated field evidence, and mandatory human review.
+- Froze eight fictional scans and their expected results. Actual OCR matched 49/57 field states and values, with 1 unsupported value and 6 omissions. The [scanner runbook](document-scanner.md) separates OCR measurements from the authored-transcript stub.

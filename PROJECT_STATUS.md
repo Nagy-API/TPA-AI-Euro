@@ -1,10 +1,16 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-11-24
+**Updated:** 2026-11-29
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
 **Current milestone:** V0.3 local Ollama intent-selection **MERGED into `main`** (synthetic local PoC); backend contract and real service integration remain deferred.
+
+## Care+ Smart Document Scanner (local synthetic slice · 2026-11-29)
+
+The isolated branch starts from main at `c5c5f4e`. It delivers one-page PNG ingestion, direct installed GLM-OCR, labeled extraction with transcript spans and a human review indicator. The scanner can be operated via CLI. See the [scanner runbook and evaluation](docs/document-scanner.md).
+
+The frozen actual OCR run returned 8/8 schema-valid outputs, 49/57 exact labeled states and values, 25/32 exact expected values, 1 unsupported value and 6 omissions. Arabic and mixed-language quality remain below the proposed floor. Clinical Pre-Screening should consume reviewer-confirmed evidence from authorized snapshots. SRS contract sign-off, case authorization, approved storage and a fresh clinical holdout remain pending.
 
 ## PR 16 service-grounding review
 
