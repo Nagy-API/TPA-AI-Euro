@@ -4,18 +4,32 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const evaluator = fileURLToPath(new URL("../scripts/evaluate-v06-conversation.ts", import.meta.url));
+// Node 22.16 emits this startup notice for --experimental-strip-types.
+const typeStrippingNotice = /^\(node:\d+\) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time\r?\n(?:\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n)?/m;
 
 function run(args: string[], extraEnv: Record<string, string> = {}, preload?: string) {
   const imports = preload ? ["--import", "data:text/javascript," + encodeURIComponent(preload)] : [];
-  return spawnSync(process.execPath, [...imports, "--experimental-strip-types", evaluator, ...args], {
+  const result = spawnSync(process.execPath, [...imports, "--experimental-strip-types", evaluator, ...args], {
     encoding: "utf8",
     timeout: 10_000,
     env: { SystemRoot: process.env.SystemRoot, ALLOW_PAID_LLM: "false", ...extraEnv }
   });
+  return { ...result, stderr: result.stderr?.replace(typeStrippingNotice, "") };
 }
 
 const carePlus = ["--corpus", "care-plus"];
 const summary = (output: string) => output.trim().split(/\r?\n/).map((line) => JSON.parse(line)).at(-1);
+
+test("subprocess stderr retains unrelated warnings and error output", () => {
+  const result = run(["--list", ...carePlus], {}, `
+    process.emitWarning("Unrelated experimental notice", "ExperimentalWarning");
+    console.error("Unexpected evaluator diagnostic");
+  `);
+  assert.equal(result.status, 0);
+  assert.match(result.stderr, /ExperimentalWarning: Unrelated experimental notice/);
+  assert.match(result.stderr, /^Unexpected evaluator diagnostic$/m);
+  assert.doesNotMatch(result.stderr, /ExperimentalWarning: Type Stripping/);
+});
 
 test("the bundled bilingual freeze and legacy contract are reproducible offline", () => {
   const listing = run(["--list", ...carePlus]);
