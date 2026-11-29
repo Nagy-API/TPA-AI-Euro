@@ -16,6 +16,10 @@
 
 Use the [scanner runbook](docs/document-scanner.md) to scan a fictional prescription or medical report with the installed local OCR model and inspect its evidence and review requirements.
 
+## Care+ Clinical Pre-Screening (synthetic demo)
+
+The [clinical demo](docs/clinical-prescreening.md) turns human-verified source evidence into an evidence-linked draft for clinician review.
+
 ## Product intent
 
 The full TPA platform may include insurers, corporate clients, groups, plans, member eligibility, benefits, provider network, approvals, claims, and dashboards. **This repository is ONLY the AI layer** and its contracts and test assets, not the full core TPA platform.

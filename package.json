@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --experimental-strip-types src/index.ts",
     "scan:document": "node --experimental-strip-types src/document-scanner/cli.ts",
+    "demo:clinical": "node --experimental-strip-types src/clinical-prescreening/cli.ts",
     "eval:scanner": "node --experimental-strip-types scripts/evaluate-document-scanner.ts",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "docs:check": "python scripts/validate_repository.py",

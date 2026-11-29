@@ -1,5 +1,10 @@
 # Current handoff — TPA AI Euro (2026-11-29)
 
+## Care+ Clinical Pre-Screening handoff (2026-11-29)
+
+- Work remains local on `codex/care-plus-clinical-prescreening`, based on scanner checkpoint `a54e649d6b7838c5e1394737b21409f6dbd25a42`. The scanner is separately published as [Draft PR #23](https://github.com/Nagy-API/TPA-AI-Euro/pull/23).
+- Start with the [clinical demo and provisional contracts](docs/clinical-prescreening.md). Next, validate the evidence annotation and review rubric with the medical lead and Core on a fresh synthetic Arabic and mixed-language holdout. Recommended model for contract and boundary work is GPT-6.2 Sol — High.
+
 ## Care+ Scanner handoff (2026-11-29)
 
 - Continue in the isolated `codex/care-plus-document-scanner` worktree based on `main` at `c5c5f4e`. The V0.6 branch and [Draft PR #22](https://github.com/Nagy-API/TPA-AI-Euro/pull/22) remain separate.

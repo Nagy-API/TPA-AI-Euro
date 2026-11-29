@@ -12,6 +12,10 @@ The isolated branch starts from main at `c5c5f4e`. It delivers one-page PNG inge
 
 The frozen actual OCR run returned 8/8 schema-valid outputs, 49/57 exact labeled states and values, 25/32 exact expected values, 1 unsupported value and 6 omissions. Arabic and mixed-language quality remain below the proposed floor. Clinical Pre-Screening should consume reviewer-confirmed evidence from authorized snapshots. SRS contract sign-off, case authorization, approved storage and a fresh clinical holdout remain pending.
 
+## Care+ Clinical Pre-Screening V0.1 (local synthetic slice)
+
+The separate local clinical branch adds reviewer-confirmed evidence, a provisional versioned snapshot and source-linked drafts that require clinician review. The [runbook](docs/clinical-prescreening.md) records the demo, provider boundary and verification commands. The medical lead and Core still need to approve the contract.
+
 ## PR 16 service-grounding review
 
 - The coverage assistant requires a model proposal to agree with positive evidence for exactly one supported service in the question before saving a topic or querying the backend. The check recognizes catalog names and bounded Egyptian Arabic paraphrases, blocks conflicting evidence, and clarifies when evidence is missing. The same check is used by the standalone Ollama selector. The verified-session, tenant, and deadline behavior is unchanged.
