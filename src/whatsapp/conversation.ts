@@ -2,7 +2,8 @@ import { ConversationExperiment } from "../conversation-experiment.ts";
 import type { ConversationProvider } from "../conversation-provider.ts";
 import { CHAT_REQUEST_TIMEOUT_MS } from "../contracts.ts";
 import { CoverageAssistant } from "../coverage-assistant.ts";
-import { hasPrivateCoverageInput, normalizeArabic } from "../coverage-input.ts";
+import { hasPrivateCoverageInput, isPublicContactQuestion, normalizeArabic } from "../coverage-input.ts";
+import { replyCopy, replyLocale } from "../reply-locale.ts";
 import { DemoMemberAuth } from "../demo-auth/member-auth.ts";
 import { DemoKeywordSelector } from "../demo-selector.ts";
 import { MockTpaBackend } from "../mock-backend.ts";
@@ -85,8 +86,8 @@ export class WhatsAppConversation {
     // Meta timestamps have one-second precision. A turn in the verification second has ambiguous scope.
     if (sentAt <= identity.verifiedAt) return { text: "ابعت سؤالك تاني بعد تأكيد التحقق من الحساب التجريبي." };
     if (text.length > 500) return { text: "اكتب سؤال عن الخدمة الطبية في 500 حرف أو أقل." };
-    if (containsPrivateData(text)) {
-      return { text: "اكتب سؤالك من غير أرقام أو بيانات عضوية أو تحقق." };
+    if (containsPrivateData(text) && !isPublicContactQuestion(text, this.auth.conversationContext(session).kind === "referral")) {
+      return { text: replyCopy.privateInput[replyLocale(text)] };
     }
     const reply = await this.assistant.answer(
       identity.sessionToken, text, AbortSignal.timeout(CHAT_REQUEST_TIMEOUT_MS), Date.now() + CHAT_REQUEST_TIMEOUT_MS

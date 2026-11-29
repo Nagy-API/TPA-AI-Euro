@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { CHAT_TIMEOUT, type CoverageAssistant } from "./coverage-assistant.ts";
+import { chatTimeout, type CoverageAssistant } from "./coverage-assistant.ts";
+import { replyLocale, type ReplyLocale } from "./reply-locale.ts";
 import type { DemoMemberAuth } from "./demo-auth/member-auth.ts";
 import { CHAT_REQUEST_TIMEOUT_MS } from "./contracts.ts";
 
@@ -118,11 +119,13 @@ export function createDemoServer(
       return;
     }
     const controller = chat ? new AbortController() : undefined;
+    let timeoutLocale: ReplyLocale = "ar-EG";
     const requestDeadline = chat ? Date.now() + chatTimeoutMs : undefined;
     const deadline = controller && setTimeout(() => {
       controller.abort();
       if (!res.destroyed && !res.writableEnded) {
-        writeJson(res, CHAT_TIMEOUT.status, { code: CHAT_TIMEOUT.code, answer: CHAT_TIMEOUT.answer });
+        const reply = chatTimeout(timeoutLocale);
+        writeJson(res, reply.status, { code: reply.code, answer: reply.answer });
       }
     }, chatTimeoutMs);
     function onClose() {
@@ -143,7 +146,13 @@ export function createDemoServer(
         writeJson(res, session ? 200 : 401, session ?? { error: "VERIFICATION_FAILED" });
         return;
       }
-      const reply = await assistant.answer(token, json.message, controller?.signal, requestDeadline);
+      const locale = json.locale;
+      if (locale !== undefined && locale !== "ar-EG" && locale !== "en") {
+        writeJson(res, 400, { error: "INVALID_LOCALE" });
+        return;
+      }
+      timeoutLocale = replyLocale(json.message, locale);
+      const reply = await assistant.answer(token, json.message, controller?.signal, requestDeadline, locale);
       if (controller?.signal.aborted || res.destroyed) return;
       writeJson(res, reply.status, { code: reply.code, answer: reply.answer });
     } catch {

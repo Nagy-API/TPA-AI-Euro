@@ -115,7 +115,7 @@ export function standaloneBenefitFocus(input: string): Focus | undefined {
 
 export function asksPolicyBenefit(input: string): boolean {
   const question = normalizeArabic(input);
-  return /تغطي|م(?:ت)?غط(?:[ىي](?:[هة])?|ا[هة])|(?:داخل|موجود)\s+(?:عندي|ليا)|داخل[هة]?\s*[؟?]|[بت]يتحسب\s+على|بتتحسب\s+ازاي|\b(?:cover|covered)\b/iu.test(question) ||
+  return /تغطي|م(?:ت)?غط(?:[ىي](?:[هة])?|ا[هة])|(?:داخل[هة]?|موجود[هة]?)\s+(?:عندي|ليا)|داخل[هة]?\s*[؟?]|[بت]يتحسب\s+على|بتتحسب\s+ازاي|\b(?:cover|covered)\b/iu.test(question) ||
     /(?:تامين|وثيق[هة]).{0,24}(?:[بت]ي?شارك|بيسدد|بتسدد|بيشيل|بتشيل)/u.test(question) ||
     (!asksDefinition(question) && explicitBenefitFocus(question) !== undefined &&
       /كام|قد ايه|عندي|عليا|علي[ّ]?ا|ليا|بتاعي|بتاعتي|محتاج|محتاجة|لازم|اذن|موافقة\s*[؟?]|تحمل\s*[؟?]|\b(?:my|how much|do i need)\b/iu.test(question));
@@ -136,8 +136,15 @@ export function asksReferralFollowUp(input: string): boolean {
 
 export function asksCustomerServiceContact(input: string, hasReferral: boolean): boolean {
   const text = normalizeArabic(input).trim();
-  return /(?:رقم|تليفون|هاتف|واتساب|لينك)\s+(?:خدم[هة]\s+العملاء|الدعم)|(?:(?:اكلم|اتواصل\s+مع|عايز|عاوز|حولني|وصلني)\s+(?:(?:مع|على|لـ?)\s+)?(?:خدم[هة]\s+العملاء|موظف))|(?:اكلم|اتواصل\s+مع|اسال)\s+مين|\b(?:customer service (?:number|contact)|(?:speak to|talk to|connect me (?:with|to)) (?:a human|an agent|customer service)|who (?:do|should) i (?:call|contact))\b/iu.test(text) ||
-    hasReferral && /^(?:(?:طب|طيب|و)\s*)?(?:رقمهم\s+(?:كام|ايه)|ازاي\s+(?:اكلمهم|اتواصل\s+معاهم)|(?:what is|what's) their (?:phone )?number)[؟?!.\s]*$/iu.test(text);
+  return /(?:رقم|تليفون|هاتف|واتساب|لينك)\s+(?:خدم[هة]\s+العملاء|الدعم)|(?:(?:اكلم|اتواصل\s+مع|عايز|عاوز|حولني|وصلني)\s+(?:(?:مع|على)\s+|لـ?\s*)?(?:خدم[هة]\s+العملاء|موظف)(?!\p{L}))|(?:اكلم|اتواصل\s+مع|اسال)\s+مين|\b(?:customer service (?:number|contact)|(?:speak to|talk to|connect me (?:with|to)) (?:a human|an agent|customer service)|who (?:do|should) i (?:call|contact))\b/iu.test(text) ||
+    isPublicContactQuestion(text, hasReferral);
+}
+
+/** Only complete, value-free public contact requests can bypass a privacy-label match. */
+export function isPublicContactQuestion(input: string, hasReferral: boolean): boolean {
+  const text = normalizeArabic(input).trim();
+  return /^(?:(?:what is|what's) (?:the )?|(?:can|could) you (?:give|tell) me (?:the )?)?customer service (?:phone |contact )?number(?: please)?[?!.]*$/iu.test(text) ||
+    hasReferral && /^(?:(?:طب|طيب|و)\s*)?(?:رقمهم\s+(?:كام|ايه)|ازاي\s+(?:اكلمهم|اتواصل\s+معاهم)|(?:what is|what's) their (?:phone |contact )?number(?: please)?)[؟?!.\s]*$/iu.test(text);
 }
 
 export function asksAboutExclusion(input: string): boolean {

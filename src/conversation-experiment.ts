@@ -6,16 +6,20 @@ import {
 import { InferenceDeadlineError, isRecord, type ConversationProvider, type InferenceMessage, type InferenceRequest, type ObjectSchema } from "./conversation-provider.ts";
 import { FAQ_DEFINITIONS } from "./conversation-replies.ts";
 import { normalizeArabic } from "./coverage-input.ts";
+import { replyCopy, type ReplyLocale } from "./reply-locale.ts";
 
 const TOOL = "get_member_coverage";
 const TOOLS = [TOOL, "NONE"] as const;
 const INFERENCE_BUDGET_MS = 20_000;
 const MAX_OUTPUT_TOKENS = 128;
-const partsIntro = "Compose an Egyptian Arabic reply using only the approved block IDs in the reply brief. Return a JSON object with parts: an ordered array of exact block IDs. Include every required ID exactly once. Lead with the fact relevant to the supplied focus. Include optional blocks only if useful. ack can only come first and disclaimer must come last when present. Do not write any text or add facts.";
+const partsIntro = "Order the approved block IDs in the reply brief. Return a JSON object with parts: an ordered array of exact block IDs. Include every required ID exactly once. Lead with the fact relevant to the supplied focus. Include optional blocks only if useful. ack can only come first and disclaimer must come last when present. Do not write any text or add facts.";
 export const FAQ_EXAMPLES = {
-  COPAY: "مثال بسيط: لو فحص مؤهل للتغطية وعليه نسبة تحمّل، ممكن تدفع جزء من تكلفته المؤهلة حسب الوثيقة.",
-  LIMIT: "مثال بسيط: لو استخدمت جزء من حد التغطية، اللي لسه متاح هو الحد المتبقي. ده لوحده ما يحددش قيمة الفاتورة.",
-  PREAPPROVAL: "مثال بسيط: لو الوثيقة اشترطت موافقة مسبقة، الجهة المختصة بتراجع الطلب الأول."
+  COPAY: { "ar-EG": "مثال بسيط: لو فحص مؤهل للتغطية وعليه نسبة تحمّل، ممكن تدفع جزء من تكلفته المؤهلة حسب الوثيقة.",
+    en: "For example, if a covered test has a co-pay, you may pay a share of its eligible cost under the policy." },
+  LIMIT: { "ar-EG": "مثال بسيط: لو استخدمت جزء من حد التغطية، اللي لسه متاح هو الحد المتبقي. ده لوحده ما يحددش قيمة الفاتورة.",
+    en: "For example, the unused part of your allowance is your remaining limit. That alone does not determine the bill." },
+  PREAPPROVAL: { "ar-EG": "مثال بسيط: لو الوثيقة اشترطت موافقة مسبقة، الجهة المختصة بتراجع الطلب الأول.",
+    en: "For example, when the policy requires prior approval, the responsible team reviews the request first." }
 };
 const BLOCK_LABELS: Record<string, string> = {
   ack: "brief acknowledgment",
@@ -141,11 +145,12 @@ Return four keys: intent, subject, focus, and tool. Set tool to get_member_cover
     return { match: value.match, quote: value.quote };
   }
 
-  async compose(required: Readonly<Record<string, string>>, note: ConversationNote, explainBenefit: boolean): Promise<Composition> {
-    const blocks: Record<string, string> = { ack: "تمام.", ...required };
-    if (note.kind === "faq" && !Object.hasOwn(required, "example")) blocks.example = FAQ_EXAMPLES[note.subject];
+  async compose(required: Readonly<Record<string, string>>, note: ConversationNote, explainBenefit: boolean,
+    locale: ReplyLocale): Promise<Composition> {
+    const blocks: Record<string, string> = { ack: replyCopy.ack[locale], ...required };
+    if (note.kind === "faq" && !Object.hasOwn(required, "example")) blocks.example = FAQ_EXAMPLES[note.subject][locale];
     if (note.kind === "coverage" && explainBenefit && note.focus !== "OVERVIEW") {
-      blocks.definition = FAQ_DEFINITIONS[note.focus];
+      blocks.definition = FAQ_DEFINITIONS[note.focus][locale];
     }
     const keys = Object.keys(blocks);
     const labels = Object.fromEntries(keys.map((id) => [id, BLOCK_LABELS[id]]));
