@@ -12,6 +12,10 @@
 
 **أول هدف قابل للتسليم:** Policy-aware member assistant مع هوية موثقة وCoverage Lookup باستخدام Mock Backend، ثم real integration بعد اتفاق الفريق على الـAPI contracts.
 
+## Care+ document scanner (synthetic demo)
+
+Use the [scanner runbook](docs/document-scanner.md) to scan a fictional prescription or medical report with the installed local OCR model and inspect its evidence and review requirements.
+
 ## Product intent
 
 The full TPA platform may include insurers, corporate clients, groups, plans, member eligibility, benefits, provider network, approvals, claims, and dashboards. **This repository is ONLY the AI layer** and its contracts and test assets, not the full core TPA platform.

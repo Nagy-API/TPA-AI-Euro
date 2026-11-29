@@ -1,4 +1,12 @@
-# Current handoff — TPA AI Euro (2026-11-24)
+# Current handoff — TPA AI Euro (2026-11-29)
+
+## Care+ Scanner handoff (2026-11-29)
+
+- Continue in the isolated `codex/care-plus-document-scanner` worktree based on `main` at `c5c5f4e`. The V0.6 branch and [Draft PR #22](https://github.com/Nagy-API/TPA-AI-Euro/pull/22) remain separate.
+- Reproduce the [synthetic CLI and real local OCR run](docs/document-scanner.md). The [live results](evals/document-scanner/live-local-ocr.json) record one unsupported OCR diagnosis. A `present` OCR field requires verification against the original.
+- Recommended model for the next task is GPT-6.2 Sol — High. Agree a synthetic reviewer-confirmed case snapshot and clinical rubric with the medical lead before implementing evidence-backed Clinical Pre-Screening. Keep OCR candidates separate from confirmed facts and use a fresh Arabic and mixed-language holdout.
+
+## Coverage assistant handoff (2026-11-24)
 
 **Current checkpoint:** Nagy approved [PR #16](https://github.com/Nagy-API/TPA-AI-Euro/pull/16), and the V0.3 local Ollama PoC is now **merged into `main`** at `b44596071798aeee1fac6e1162022754e8185c81`. Start future work from verified live `main`, not the historical feature branch. The canonical checkout is the root `TPA-AI` folder. Preserve the historical agent folders and archive pending separate cleanup approval.
 
