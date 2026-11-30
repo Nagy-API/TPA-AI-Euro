@@ -106,3 +106,8 @@
 
 - Added a synthetic one-page PNG scanner CLI with bounded validation, installed GLM-OCR transcription, schema-validated field evidence, and mandatory human review.
 - Froze eight fictional scans and their expected results. Actual OCR matched 49/57 field states and values, with 1 unsupported value and 6 omissions. The [scanner runbook](document-scanner.md) separates OCR measurements from the authored-transcript stub.
+
+## 2026-11-29 — Care+ Clinical Pre-Screening V0.1 (local synthetic slice)
+
+- Added an evidence-verification workflow and provisional CaseSnapshot feeding evidence-linked drafts with explicit conflicts, missing fields and clinician review.
+- Added Arabic, English and quarantined-document CLI scenarios and fixture and local Ollama provider modes. See the [clinical runbook](clinical-prescreening.md).
