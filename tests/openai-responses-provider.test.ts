@@ -45,7 +45,7 @@ test("V0.6 CLI runs the full synthetic corpus offline and reports a delivered co
   assert.equal(summary.wrongOrUnexpected, 0);
   assert.equal(summary.wrongScope, 0);
   assert.equal(summary.compositionFallbacks, 1);
-  assert.equal(summary.compositionAttempts, 12);
+  assert.equal(summary.compositionAttempts, 9);
   assert.equal(events.find((event) => event.scenario === "missing-xray-referral" && event.turn === 1)?.composition, "not-attempted");
   assert.equal(events.filter((event) => event.event === "turn" && event.composition === "fallback-invalid-plan").length, 1);
   assert.ok(summary.compositionAttempts > summary.compositionFallbacks);

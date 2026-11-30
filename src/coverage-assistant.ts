@@ -6,7 +6,7 @@ import { asksCustomerServiceContact, asksReferralFollowUp, explicitBenefitFocus,
 import { isCoverageFollowUp } from "./coverage-conversation.ts";
 import { type ConversationInterpreter, type ConversationNote } from "./conversation-intent.ts";
 import { conversationReply, coverageBlocks, explainConversation, formatFocusedCoverage, serviceName } from "./conversation-replies.ts";
-import { resolveTurn } from "./turn-resolution.ts";
+import { resolveBoundedBenefit, resolveTurn } from "./turn-resolution.ts";
 import { continuedFaq, FAQ_EXAMPLES, isFaqSubject, type ConversationExperiment } from "./conversation-experiment.ts";
 import { InferenceDeadlineError } from "./conversation-provider.ts";
 import { replyCopy, replyLocale, type ReplyLocale } from "./reply-locale.ts";
@@ -209,30 +209,33 @@ export class CoverageAssistant {
         blocks: { answer: reply.answer, example: FAQ_EXAMPLES[faqSubject][locale] } });
     }
 
+    const localBenefit = turn && resolveBoundedBenefit(message, auth.conversationContext(session));
     let resolution: ReturnType<typeof resolveTurn>;
     try {
-      const experimentalProposal = turn && await turn.interpret(context, recent);
-      const proposal = experimentalProposal ?? await this.interpreter!.interpret(message, context, signal);
-      const current = auth.conversationContext(session);
-      resolution = resolveTurn(message, current, proposal);
-      if (resolution.action === "ground" && !interrupted() && (!experimentalProposal || experimentalProposal.tool !== "NONE")) {
-        const kind = resolution.kind;
-        const evidence = turn && kind === "follow-up" && isCoverageFollowUp(message)
-          ? { match: "COPAY", quote: message }
-          : turn ? await turn.ground(kind) : await this.interpreter!.ground(message, kind, signal);
-        resolution = resolveTurn(message, auth.conversationContext(session), proposal, { kind, evidence });
-      }
-      if (experimentalProposal && resolution.action === "lookup") {
-        const { tool, intent, subject } = experimentalProposal;
-        const active = auth.conversationContext(session);
-        const explicitSelection = resolution.topic === "replace" ||
-          resolution.service === "CBC" && isShortCbcSelection(message);
-        const matchesRequest = explicitSelection
-          ? intent === "COVERAGE_LOOKUP" && subject === resolution.service
-          : intent === "FOLLOW_UP" && subject === "NONE" &&
-            active.kind === "active" && active.service === resolution.service;
-        if (tool !== "get_member_coverage" || !matchesRequest) {
-          resolution = { action: "clarify", focus: resolution.focus, reason: "conflict" };
+      if (localBenefit) {
+        resolution = localBenefit;
+      } else {
+        const experimentalProposal = turn && await turn.interpret(context, recent);
+        const proposal = experimentalProposal ?? await this.interpreter!.interpret(message, context, signal);
+        const current = auth.conversationContext(session);
+        resolution = resolveTurn(message, current, proposal);
+        if (resolution.action === "ground" && !interrupted() && (!experimentalProposal || experimentalProposal.tool !== "NONE")) {
+          const kind = resolution.kind;
+          const evidence = turn ? await turn.ground(kind) : await this.interpreter!.ground(message, kind, signal);
+          resolution = resolveTurn(message, auth.conversationContext(session), proposal, { kind, evidence });
+        }
+        if (experimentalProposal && resolution.action === "lookup") {
+          const { tool, intent, subject } = experimentalProposal;
+          const active = auth.conversationContext(session);
+          const explicitSelection = resolution.topic === "replace" ||
+            resolution.service === "CBC" && isShortCbcSelection(message);
+          const matchesRequest = explicitSelection
+            ? intent === "COVERAGE_LOOKUP" && subject === resolution.service
+            : intent === "FOLLOW_UP" && subject === "NONE" &&
+              active.kind === "active" && active.service === resolution.service;
+          if (tool !== "get_member_coverage" || !matchesRequest) {
+            resolution = { action: "clarify", focus: resolution.focus, reason: "conflict" };
+          }
         }
       }
     } catch (error) {
@@ -271,7 +274,7 @@ export class CoverageAssistant {
       const { reason, focus } = resolution;
       const reply = conversationReply({ intent: reason === "multiple" ? "CLARIFY" : "FOLLOW_UP",
         subject: reason === "multiple" ? "MULTIPLE" : "NONE", focus }, locale);
-      return deliver(reply, { update: () => auth.awaitConversationService(session, focus) });
+      return deliver(reply, { update: () => auth.awaitConversationService(session, focus), compose: !localBenefit });
     }
     const { service: serviceCode, focus, topic } = resolution;
     if (topic === "replace" && !turn) clear();
@@ -297,6 +300,7 @@ export class CoverageAssistant {
     const blocks = focusedAnswer ? { answer: focusedAnswer } : coverageBlocks(coverage, locale);
     return deliver({ code: "COVERAGE_RESULT", answer: Object.values(blocks).join(" ") },
       { update: topic === "replace" ? () => auth.resolveConversationService(session, "", serviceCode) : undefined,
-        note: { kind: "coverage", service: serviceCode, focus }, explainBenefit: coverage.coverageStatus !== "NOT_COVERED", blocks });
+        note: { kind: "coverage", service: serviceCode, focus }, compose: !localBenefit,
+        explainBenefit: coverage.coverageStatus !== "NOT_COVERED", blocks });
   }
 }

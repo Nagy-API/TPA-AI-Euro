@@ -67,7 +67,12 @@ test("both offline adapters satisfy the frozen bilingual regression", () => {
     assert.equal(stats.finishedScenarios, 12);
     assert.equal(stats.unexpectedDispatches, 0);
     assert.equal(stats.semanticLanguageQuality, "not-assessed");
-    assert.equal(stats.modelProposals["exact-read-proposal"], 18);
+    assert.equal(stats.modelProposals["exact-read-proposal"], 12);
+    const deterministicReads = result.stdout.split(/\r?\n/).filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line))
+      .filter((row) => row.event === "turn" && row.lookupOk && row.expectedLookup !== null &&
+        row.readProposal === undefined && row.composition === "not-attempted");
+    assert.equal(deterministicReads.length, 6);
     assert.equal(stats.estimatedCostUsd, null);
   }
 });
