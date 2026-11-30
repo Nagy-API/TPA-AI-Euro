@@ -2,7 +2,7 @@ import type { ConversationIntent, DialogueContext, Focus, GroundingKind, TurnEvi
 import { isServiceCode } from "./contracts.ts";
 import {
   asksAboutExclusion, asksDefinition, asksPolicyBenefit, asksReferralFollowUp,
-  asksWhetherReferencedAmountIsDue, correctedServiceSelection, coverageSubjectText, explicitBenefitFocus,
+  asksWhetherReferencedAmountIsDue, boundedBenefitFollowUp, correctedServiceSelection, coverageSubjectText, explicitBenefitFocus,
   explicitlyRefersToSameProcedure, hasGroundedServiceQuote, inspectServiceSubject, isShortCbcSelection,
   nonCoveragePurpose, normalizeArabic, serviceSelection, standaloneBenefitFocus
 } from "./coverage-input.ts";
@@ -14,6 +14,15 @@ const clarify = (focus: Focus, reason: "service" | "multiple" | "conflict" = "se
   ({ action: "clarify", focus, reason });
 const reply = (proposal: ConversationIntent, topic: "clear" | "keep" = "clear"): TurnResolution =>
   ({ action: "reply", reply: proposal, topic });
+
+/** The caller applies privacy, purpose and scope checks before this local path. */
+export function resolveBoundedBenefit(question: string, context: DialogueContext): TurnResolution | undefined {
+  const focus = boundedBenefitFollowUp(question);
+  if (focus === undefined) return undefined;
+  return context.kind === "active"
+    ? { action: "lookup", service: context.service, focus, topic: "keep" }
+    : clarify(focus);
+}
 
 function copiedQuote(question: string, quote: string): boolean {
   const normalize = (text: string) => normalizeArabic(text).toLowerCase().replace(/ى/gu, "ي")

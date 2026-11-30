@@ -190,12 +190,23 @@ test("verified WhatsApp sessions reuse V0.5 and isolate member and tenant scope 
     "هل الرنين مغطى واحد وتلاتة وخمسة وسبعة وتسعة وصفر",
     "Is MRI covered? My member identifier is Example Alpha", "my verification code is confidential"
   ]) {
-    assert.match(await d.turn(sensitive), /بدون|من غير/);
+    assert.match(await d.turn(sensitive), /من غير|without including/);
   }
   assert.equal(d.requests.length, requestsBeforeSensitiveInput);
   assert.doesNotMatch(JSON.stringify(d.requests), /1202555010[12]|135790|357912|M-DEMO|demo-insurer|5,000/);
   assert.match(await d.turn("x".repeat(501)), /500/);
   assert.equal(d.requests.length, requestsBeforeSensitiveInput);
+});
+
+test("verified WhatsApp renders English and resolves public contact without new inference", async (t) => {
+  const d = await setup(t);
+  await d.login("M-DEMO-001", "135790");
+  assert.match(await d.turn("Does my insurance cover MRI?"), /20%.*5,000 EGP.*Prior approval is required/);
+  const attempts = d.requests.length;
+  assert.match(await d.turn("Who should I call?"), /insurance policy/);
+  assert.match(await d.turn("What is their phone number?"), /insurance card/);
+  assert.match(await d.turn("What is their phone number? My number is 0000000000."), /without including/);
+  assert.equal(d.requests.length, attempts);
 });
 
 test("switching revokes the previous session immediately and expiry and logout require fresh verification", async (t) => {

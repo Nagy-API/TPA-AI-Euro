@@ -1,6 +1,6 @@
 import { DEMO_MEMBERS } from "./demo-auth/fixtures.ts";
 import { SERVICE_CODES, type ServiceCode } from "./contracts.ts";
-import type { AccountQuestionPurpose, Focus } from "./conversation-intent.ts";
+import type { AccountQuestionPurpose, BenefitTerm, Focus } from "./conversation-intent.ts";
 
 export function normalizeArabic(input: string): string {
   return input.normalize("NFKC").replace(/[\u0640\u064b-\u065f\u0670]/gu, "").replace(/[أإآٱ]/gu, "ا");
@@ -33,6 +33,8 @@ const CELL_TYPES = /(?:حمرا(?:ء)?|حمر).*?(?:بيضا(?:ء)?|بيض)|(?:�
 const PLATELETS = /صفايح|صفائح/u;
 const EXPLICIT_CORRECTION = /(?:^|[،,.]\s*)(?:لا|لكن|بس)\s+(?:انا\s+)?قصدي\s+|^\s*(?:مش|موش|بلاش)\s+[^،,.؟]{1,60}[،,.]\s*(?:دي|ده|قصدي)\s+|^\s*(?:(?:طيب|طب)\s+)?بدل\s+[^،,.؟]{1,45}?(?:[،,.]\s*|\s+)(?=عايز|عاوز|محتاج|قصدي)/u;
 const REFERENCE_OR_NEGATION = /(?<!\p{L})(?:(?:مش|موش|بدون|من غير)(?!\s+(?:موافق[هة]|تحمل|دفع|اذن|تصريح)(?!\p{L}))|زي|مثل|بدل|بديل|سمي|سميه|اسميه|اسمها|مثال)(?!\p{L})|(?:^|\s)(?:not|instead of|rather than|similar to|such as|rename|pretend|called)\b|[\x60]/iu;
+const DISAVOWS_REQUEST = /\bdo(?:n't|n’t| not) (?:mean|want|ask)\b|(?<!\p{L})لا\s+(?:اسال|اقصد)(?!\p{L})/iu;
+const ALTERNATE_PROCEDURE = /\b(?:another|different|other|first|second|third|next|previous|\d+(?:st|nd|rd|th)) (?:test|scan|exam|procedure|service)\b|(?<!\p{L})(?:لل|[بل]?(?:ال)?)(?:فحص|تحليل|خدم[هة]|اشع[هة])\s+(?:ال)?(?:تان[يى][هة]?|اخر[ىي]?|مختلف[هة]?|اول|ثان[يى][هة]?|ثالث[هة]?|تالي[هة]?|سابق[هة]?)(?!\p{L})/iu;
 // These cues catch conflicting procedures in mixed requests. Unsupported-only
 // requests already fail because they contain no positive catalog evidence.
 const COMPETING_PROCEDURE = /(?:كشف|تنظيف|حشو|خلع)\s+(?:(?:جير|عصب)\s+)?(?:اسنان|الاسنان|ضرس|سنان)|علاج\s+طبيعي|(?:اشع[هة]|تصوير)\s+(?:ال)?مقطعي|(?:تصوير|فحص)\s+(?:بـ?)?(?:ال)?موجات\s+(?:فوق\s+)?صوتي[هة]|(?<!\p{L})[وف]?(?:مقطعي[هة]|(?:ال)?سونار|(?:ال)?منظار)(?!\p{L})|(?:سكر\s+تراكمي|وظائف\s+(?:ال)?كبد|تحليل\s+(?:ال)?غد[هة])|\b(?:ct scan|ultrasound|endoscopy|dental (?:exam|checkup)|physiotherapy)\b/iu;
@@ -66,7 +68,7 @@ export function inspectServiceSubject(input: string) {
   return {
     named: SERVICE_CODES.filter((code) => evidence[code]),
     unsupported: COMPETING_PROCEDURE.test(question) || DENTAL.test(question) || DOPPLER.test(question),
-    comparison: REFERENCE_OR_NEGATION.test(question)
+    comparison: REFERENCE_OR_NEGATION.test(question) || DISAVOWS_REQUEST.test(question) || ALTERNATE_PROCEDURE.test(question)
   };
 }
 
@@ -104,7 +106,7 @@ export function asksDefinition(input: string): boolean {
 }
 
 /** A standalone benefit label can refer only to the active topic. */
-export function standaloneBenefitFocus(input: string): Focus | undefined {
+export function standaloneBenefitFocus(input: string): BenefitTerm | undefined {
   const label = normalizeArabic(input).trim().replace(/[؟?!.]+$/gu, "").trim()
     .replace(/^و\s*|^(?:طب|طيب)\s+/u, "");
   if (/^(?:نسبة\s+)?(?:ال)?تحمل$|^co[ -]?pay$/iu.test(label)) return "COPAY";
@@ -113,9 +115,32 @@ export function standaloneBenefitFocus(input: string): Focus | undefined {
   return undefined;
 }
 
+/** Match complete, service-free benefit questions or bare benefit labels. */
+export function boundedBenefitFollowUp(input: string): BenefitTerm | undefined {
+  const question = normalizeArabic(input).trim().toLowerCase()
+    .replace(/’/gu, "'").replace(/[‐‑]/gu, "-").replace(/\s+/gu, " ")
+    .replace(/[؟?!.]+$/gu, "").trimEnd()
+    .replace(/^(?:(?:و ?)?(?:طب|طيب)(?:[،,] ?| )|و ?|(?:and|so|okay|ok)(?:, ?| ))/u, "");
+  const label = standaloneBenefitFocus(question);
+  if (label) return label;
+  if (/^(?:(?:نسبة )?التحمل (?:كام|قد ايه)|(?:هدفع|ادفع) (?:كام|قد ايه) من جيبي)$/u.test(question) ||
+      /^(?:(?:(?:what is|what's) (?:the|my) |how much is (?:(?:the|my) )?)co[ -]?pay|how much (?:do|will) i pay out of pocket)$/u.test(question)) {
+    return "COPAY";
+  }
+  if (/^(?:(?:الحد|الرصيد) المتبقي (?:كام|قد ايه)|(?:فاضل|باقي) (?:لي )?(?:كام|قد ايه) (?:من|في) (?:الحد|الرصيد) (?:المتبقي|بتاعي))$/u.test(question) ||
+      /^(?:what is|what's|how much is) (?:the|my) remaining (?:limit|balance|allowance)$/u.test(question)) {
+    return "LIMIT";
+  }
+  if (/^(?:هل )?(?:(?:لازم|محتاج|محتاجة) موافق[هة] مسبق[هة]|(?:ال)?موافق[هة] (?:ال)?مسبق[هة] مطلوب[هة])$/u.test(question) ||
+      /^(?:(?:do i need|is there) (?:a )?(?:prior approval|pre[ -]?approval)|is (?:prior approval|pre[ -]?approval) (?:required|needed))$/u.test(question)) {
+    return "PREAPPROVAL";
+  }
+  return undefined;
+}
+
 export function asksPolicyBenefit(input: string): boolean {
   const question = normalizeArabic(input);
-  return /تغطي|م(?:ت)?غط(?:[ىي](?:[هة])?|ا[هة])|(?:داخل|موجود)\s+(?:عندي|ليا)|داخل[هة]?\s*[؟?]|[بت]يتحسب\s+على|بتتحسب\s+ازاي|\b(?:cover|covered)\b/iu.test(question) ||
+  return /تغطي|م(?:ت)?غط(?:[ىي](?:[هة])?|ا[هة])|(?:داخل[هة]?|موجود[هة]?)\s+(?:عندي|ليا)|داخل[هة]?\s*[؟?]|[بت]يتحسب\s+على|بتتحسب\s+ازاي|\b(?:cover|covered)\b/iu.test(question) ||
     /(?:تامين|وثيق[هة]).{0,24}(?:[بت]ي?شارك|بيسدد|بتسدد|بيشيل|بتشيل)/u.test(question) ||
     (!asksDefinition(question) && explicitBenefitFocus(question) !== undefined &&
       /كام|قد ايه|عندي|عليا|علي[ّ]?ا|ليا|بتاعي|بتاعتي|محتاج|محتاجة|لازم|اذن|موافقة\s*[؟?]|تحمل\s*[؟?]|\b(?:my|how much|do i need)\b/iu.test(question));
@@ -132,6 +157,19 @@ export function asksWhetherReferencedAmountIsDue(input: string): boolean {
 export function asksReferralFollowUp(input: string): boolean {
   const text = normalizeArabic(input);
   return /خدم[هة]\s+العملاء|اتواصل\s+مع\s+مين|(?:اتاكد|اسال|اراجع|استفسر)\s+(?:من\s+)?مين|(?:على\s+حسابي|من\s+جيبي)|\b(?:customer service|who (?:do|should) i (?:ask|contact)|pay out of pocket)\b/iu.test(text);
+}
+
+export function asksCustomerServiceContact(input: string, hasReferral: boolean): boolean {
+  const text = normalizeArabic(input).trim();
+  return /(?:رقم|تليفون|هاتف|واتساب|لينك)\s+(?:خدم[هة]\s+العملاء|الدعم)|(?:(?:اكلم|اتواصل\s+مع|عايز|عاوز|حولني|وصلني)\s+(?:(?:مع|على)\s+|لـ?\s*)?(?:خدم[هة]\s+العملاء|موظف)(?!\p{L}))|(?:اكلم|اتواصل\s+مع|اسال)\s+مين|\b(?:customer service (?:number|contact)|(?:speak to|talk to|connect me (?:with|to)) (?:a human|an agent|customer service)|who (?:do|should) i (?:call|contact))\b/iu.test(text) ||
+    isPublicContactQuestion(text, hasReferral);
+}
+
+/** Only complete, value-free public contact requests can bypass a privacy-label match. */
+export function isPublicContactQuestion(input: string, hasReferral: boolean): boolean {
+  const text = normalizeArabic(input).trim();
+  return /^(?:(?:what is|what's) (?:the )?|(?:can|could) you (?:give|tell) me (?:the )?)?customer service (?:phone |contact )?number(?: please)?[?!.]*$/iu.test(text) ||
+    hasReferral && /^(?:(?:طب|طيب|و)\s*)?(?:رقمهم\s+(?:كام|ايه)|ازاي\s+(?:اكلمهم|اتواصل\s+معاهم)|(?:what is|what's) their (?:phone |contact )?number(?: please)?)[؟?!.\s]*$/iu.test(text);
 }
 
 export function asksAboutExclusion(input: string): boolean {
