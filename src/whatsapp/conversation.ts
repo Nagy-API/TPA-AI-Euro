@@ -1,5 +1,5 @@
 import { ConversationExperiment } from "../conversation-experiment.ts";
-import type { ConversationProvider } from "../conversation-provider.ts";
+import type { ConversationProvider } from "../ports/conversation-inference.ts";
 import { CHAT_REQUEST_TIMEOUT_MS } from "../contracts.ts";
 import { CoverageAssistant } from "../coverage-assistant.ts";
 import { hasPrivateCoverageInput, isPublicContactQuestion, normalizeArabic } from "../coverage-input.ts";

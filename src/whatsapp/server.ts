@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { isRecord, type ConversationProvider } from "../conversation-provider.ts";
+import type { ConversationProvider } from "../ports/conversation-inference.ts";
+import { isRecord } from "../record-validation.ts";
 import type { WhatsAppConfig } from "./config.ts";
 import { WhatsAppConversation, WHATSAPP_RETRY } from "./conversation.ts";
 import { sendWhatsAppText } from "./graph.ts";

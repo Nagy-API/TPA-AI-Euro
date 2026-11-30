@@ -8,7 +8,7 @@ import { type ConversationInterpreter, type ConversationNote } from "./conversat
 import { conversationReply, coverageBlocks, explainConversation, formatFocusedCoverage, serviceName } from "./conversation-replies.ts";
 import { resolveBoundedBenefit, resolveTurn } from "./turn-resolution.ts";
 import { continuedFaq, FAQ_EXAMPLES, isFaqSubject, type ConversationExperiment } from "./conversation-experiment.ts";
-import { InferenceDeadlineError } from "./conversation-provider.ts";
+import { InferenceDeadlineError } from "./ports/conversation-inference.ts";
 import { replyCopy, replyLocale, type ReplyLocale } from "./reply-locale.ts";
 
 export type AssistantReply = Readonly<{ status: number; code: string; answer: string }>;
