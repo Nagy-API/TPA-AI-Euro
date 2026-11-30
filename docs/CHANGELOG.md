@@ -155,3 +155,18 @@
 - Added strict Responses parsing, local schema and reply-plan validation, request deadlines, token and estimated spend reservations, and a synthetic-only activation gate. Commercial mode is disabled by default.
 - Preserved mandatory prior approval in focused replies. Customer-service guidance directs members to contact details in their policy or insurance card when those details are available.
 - Added an offline transport replay for 22 fictional turns, scoped lookup checks and per-turn composition outcomes. See the [verification record](../PROJECT_STATUS.md#v06-synthetic-conversation-evaluation).
+
+## 2026-11-29 — Care+ Smart Document Scanner (isolated local branch)
+
+- Added a synthetic one-page PNG scanner CLI with bounded validation, installed GLM-OCR transcription, schema-validated field evidence, and mandatory human review.
+- Froze eight fictional scans and their expected results. Actual OCR matched 49/57 field states and values, with 1 unsupported value and 6 omissions. The [scanner runbook](document-scanner.md) separates OCR measurements from the authored-transcript stub.
+
+## 2026-11-29 — Care+ Clinical Pre-Screening V0.1 (local synthetic slice)
+
+- Added an evidence-verification workflow and provisional CaseSnapshot feeding evidence-linked drafts with explicit conflicts, missing fields and clinician review.
+- Added Arabic, English and quarantined-document CLI scenarios and fixture and local Ollama provider modes. See the [clinical runbook](clinical-prescreening.md).
+
+## 2026-11-30 — Care+ Integrated Demo
+
+- Combined the verified conversation and WhatsApp stack with the scanner and clinical checkpoints on a local integration branch. The combined script list exposes each original entry point.
+- Added the [unified offline runbook](care-plus-integrated-demo.md) for verified Web chat, signed WhatsApp fixtures, scanner replay and evidence-backed clinical draft review.

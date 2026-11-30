@@ -1,10 +1,21 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-11-28
+**Updated:** 2026-11-30
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** V0.3 local Ollama intent-selection **MERGED into `main`** (synthetic local PoC); backend contract and real service integration remain deferred.
+**Current milestone:** Care+ Integrated Demo on the local `codex/care-plus-integrated-demo` branch. V0.3 is the baseline on `main`.
+
+## Care+ Integrated Demo
+
+The integrated branch combines the verified conversation and WhatsApp checkpoint `2b8fb71e7407850e1458d6bae71dc1ee5482f747` with clinical checkpoint `a670c8014b26aa19ee39e018401dcb8f35fb9cc5` and its scanner parent `a54e649d6b7838c5e1394737b21409f6dbd25a42`. The demo uses independent, verified member and clinician/reviewer flows with synthetic fixtures. See the [unified offline runbook](docs/care-plus-integrated-demo.md).
+
+- The full offline suite passed 210/210 on Node.js 22.16.0 and 24.14.1. The standalone signed WhatsApp suite passed 15/15. Strict TypeScript 5.9.3 across 70 files, repository docs/fixture validation over tracked files and Git whitespace checks passed.
+- The loopback browser showed Gold's 20% co-pay and mandatory prior approval on MRI and its follow-up. After logout and Silver verification, a context-free follow-up asked for the service and the explicit MRI question returned the fixture exclusion.
+- Both disclosed V0.6 stubs matched 34/34 turns, 12/12 conversations, 18/18 scoped reads and 18/18 fact opportunities, with six deterministic reads and zero wrong-scope, unexpected or unauthorized reads.
+- Scanner fixture replay passed 8/8 schemas, 57/57 fields and 32/32 expected values. The English, Arabic and quarantine clinical CLI runs kept `clinicalUsePermitted: false`. Source comparison confirmed that integration preserved the runtime, fixture and test blobs from both checkpoints.
+
+Independent conversation acceptance, live Meta/mobile acceptance, Arabic and mixed-language OCR quality, medical-lead review and signed Core contracts remain open.
 
 ## V0.6 synthetic conversation evaluation
 
@@ -115,6 +126,16 @@ Local `npm test` passed 92/92. Strict TypeScript 5.8.3 passed for `src`, `script
 - Scope recognition and semantic evidence are bounded. Both passes share a local model, which can produce correlated errors and vary across runs. The finite evaluation does not establish production coverage, safety or privacy. A real policy integration, approved identity, and privacy controls remain pending.
 
 Reproduce with `OLLAMA_MODEL=qwen3:4b-instruct` and `node --experimental-strip-types scripts/evaluate-ollama-conversation.ts`. Add `--independent` for the reviewer sequence and `--fresh` for the verifier sequence. The runner prints synthetic transcripts, model decisions, actual lookup codes and per-turn latency. See the [local setup](README.md#run-with-local-ollama-synthetic-demo).
+
+## Care+ Smart Document Scanner (local synthetic slice · 2026-11-29)
+
+The isolated branch starts from main at `c5c5f4e`. It delivers one-page PNG ingestion, direct installed GLM-OCR, labeled extraction with transcript spans and a human review indicator. The scanner can be operated via CLI. See the [scanner runbook and evaluation](docs/document-scanner.md).
+
+The frozen actual OCR run returned 8/8 schema-valid outputs, 49/57 exact labeled states and values, 25/32 exact expected values, 1 unsupported value and 6 omissions. Arabic and mixed-language quality remain below the proposed floor. Clinical Pre-Screening should consume reviewer-confirmed evidence from authorized snapshots. SRS contract sign-off, case authorization, approved storage and a fresh clinical holdout remain pending.
+
+## Care+ Clinical Pre-Screening V0.1 (local synthetic slice)
+
+The separate local clinical branch adds reviewer-confirmed evidence, a provisional versioned snapshot and source-linked drafts that require clinician review. The [runbook](docs/clinical-prescreening.md) records the demo, provider boundary and verification commands. The medical lead and Core still need to approve the contract.
 
 ## PR 16 service-grounding review
 

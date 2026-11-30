@@ -1,4 +1,6 @@
-# Current handoff — TPA AI Euro (2026-11-28)
+# Current handoff — TPA AI Euro (2026-11-30)
+
+**Care+ Integrated Demo** — The local `codex/care-plus-integrated-demo` branch combines the verified conversation and WhatsApp stack with Scanner and Clinical Pre-Screening. Start with the [offline demo runbook](docs/care-plus-integrated-demo.md) and [verification record](PROJECT_STATUS.md#care-integrated-demo). The next milestone is independent acceptance and agreement on the provisional Core and clinical review contracts. Recommended model and reasoning effort for that review is GPT-6.2 Sol — High.
 
 **V0.6 synthetic Responses evaluation** — Review `codex/v06-openai-responses` as a stack on [Draft PR #21](https://github.com/Nagy-API/TPA-AI-Euro/pull/21) at `d455ff865bc16eb575547f9e5e10efc75f7c833e`. Reproduce offline with `npm run eval:v06 -- --stub`. The stub replay is a disclosed application and transport contract check. Live OpenAI model behavior, usage and latency need separate approval and acceptance. Keep the feature branch Draft and commercial activation off. Read the [verification record](PROJECT_STATUS.md#v06-synthetic-conversation-evaluation) and [activation gates](docs/evaluation-runbook.md#paid-openai-run-after-explicit-approval). Recommended model and reasoning effort for reviewing the spending and privacy boundaries is GPT-6.2 Sol — High.
 
@@ -15,6 +17,14 @@
 **Next QA — GPT-6.2 Sol, High reasoning.** Use the frozen head of [Draft PR #19](https://github.com/Nagy-API/TPA-AI-Euro/pull/19). Verify its SHA, local model digest and exclusive GPU window. Independently author an unseen synthetic multi-turn suite with fixed expectations and keep the prompts private until the first run ends. The 30 Issue #18 cases are disclosed regressions. Exercise the verified HTTP flow and record useful replies, required/actual lookup and scope, topic, refusal, failure handling, and p50/p95. Apply the existing ≥90% recall/usefulness and zero wrong or unauthorized lookup gates. Report first-run results without editing or tuning the frozen implementation. Keep the PR Draft pending Nagy's review.
 
 **Response usefulness revision:** Both 30-scenario QA suites are disclosed. Read the [turn-level diagnosis](docs/v04-qa2-diagnostics.md) for the reviewed head's ten incomplete QA2 scenarios and the current replay. A short-lived referral has no lookup authority. If comparing another already-installed model, keep implementation, settings and cases fixed, and measure first-pass interpretation and grounding separately from scoped backend lookup recall. Independent acceptance is outstanding.
+
+## Care+ Scanner and Clinical Pre-Screening handoff
+
+- Clinical checkpoint `a670c8014b26aa19ee39e018401dcb8f35fb9cc5` is based on scanner checkpoint `a54e649d6b7838c5e1394737b21409f6dbd25a42`. [Scanner Draft #23](https://github.com/Nagy-API/TPA-AI-Euro/pull/23) · [Clinical Draft #24](https://github.com/Nagy-API/TPA-AI-Euro/pull/24)
+- A `present` OCR field needs verification against the original. The recorded OCR has one unsupported diagnosis. [Scanner runbook](docs/document-scanner.md) · [Recorded results](evals/document-scanner/live-local-ocr.json)
+- Validate the source-evidence annotation and review rubric with the medical lead and Core, then use a fresh synthetic Arabic and mixed-language evaluation. Recommended model and reasoning effort for contract and boundary work is GPT-6.2 Sol — High. [Clinical demo and provisional contracts](docs/clinical-prescreening.md)
+
+## V0.3 coverage assistant baseline
 
 **Current checkpoint:** Nagy approved [PR #16](https://github.com/Nagy-API/TPA-AI-Euro/pull/16), and the V0.3 local Ollama PoC is now **merged into `main`** at `b44596071798aeee1fac6e1162022754e8185c81`. Start future work from verified live `main`, not the historical feature branch. The canonical checkout is the root `TPA-AI` folder. Preserve the historical agent folders and archive pending separate cleanup approval.
 

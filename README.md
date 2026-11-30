@@ -12,6 +12,18 @@
 
 **أول هدف قابل للتسليم:** Policy-aware member assistant مع هوية موثقة وCoverage Lookup باستخدام Mock Backend، ثم real integration بعد اتفاق الفريق على الـAPI contracts.
 
+## Care+ Integrated Demo
+
+Use the [unified offline runbook](docs/care-plus-integrated-demo.md) for the verified Web assistant, signed WhatsApp fixtures, document scanner and Clinical Pre-Screening.
+
+## Care+ document scanner (synthetic demo)
+
+Use the [scanner runbook](docs/document-scanner.md) to scan a fictional prescription or medical report with the installed local OCR model and inspect its evidence and review requirements.
+
+## Care+ Clinical Pre-Screening (synthetic demo)
+
+The [clinical demo](docs/clinical-prescreening.md) turns human-verified source evidence into an evidence-linked draft for clinician review.
+
 ## Product intent
 
 The full TPA platform may include insurers, corporate clients, groups, plans, member eligibility, benefits, provider network, approvals, claims, and dashboards. **This repository is ONLY the AI layer** and its contracts and test assets, not the full core TPA platform.
