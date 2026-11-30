@@ -26,7 +26,7 @@ test("a narrow co-pay follow-up requires one explicit topic and uses the latest 
   assert.equal((await demo.ask("Is MRI covered?")).code, "COVERAGE_RESULT");
   assert.match((await demo.ask("وطب نسبة التحمل كام؟")).answer, /20%/);
   assert.equal((await demo.ask("Is CBC covered?")).code, "COVERAGE_RESULT");
-  assert.match((await demo.ask("And how much is the co-pay?")).answer, /نسبة التحمل: 0%/);
+  assert.match((await demo.ask("And how much is the co-pay?")).answer, /Co-pay: 0%/);
 });
 
 test("ambiguous or unrelated turns clarify and clear the previous topic", async (t) => {

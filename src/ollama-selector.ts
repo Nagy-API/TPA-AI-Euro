@@ -1,10 +1,11 @@
 import { CHAT_REQUEST_TIMEOUT_MS, isServiceCode, SERVICE_CODES } from "./contracts.ts";
 import type { CoverageIntentSelector, ServiceCode, ToolSelection } from "./contracts.ts";
-import { hasPrivateCoverageInput, isGroundedCoverageService, isThirdPartyCoverage } from "./coverage-input.ts";
+import { blocksConversationLookup, hasPrivateCoverageInput, isGroundedCoverageService, isThirdPartyCoverage } from "./coverage-input.ts";
+import { CONVERSATION_FIELDS, CONVERSATION_INTENTS, CONVERSATION_PROMPT, enumField, FOLLOW_UP_GROUNDING, FOLLOW_UP_MATCHES, FOCUSES, SERVICE_GROUNDING, SERVICE_MATCHES, SUBJECTS, type ConversationIntent, type ConversationInterpreter, type DialogueContext, type GroundingKind, type TurnEvidence } from "./conversation-intent.ts";
+import { InferenceDeadlineError, isRecord, readInferenceJson, type ConversationProvider, type InferenceMessage, type InferenceRequest } from "./conversation-provider.ts";
 
 const OLLAMA_URL = "http://127.0.0.1:11434";
 const TOOL = "get_member_coverage";
-const MAX_RESPONSE_BYTES = 64 * 1024;
 const MODEL_NAME = /^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/i;
 const CLOUD_NAME = /(?:^|[:._-])cloud(?:$|[:._-])/i;
 
@@ -52,7 +53,7 @@ const COVERAGE_TOOL = {
   }
 };
 
-export class OllamaCoverageIntentSelector implements CoverageIntentSelector {
+export class OllamaCoverageIntentSelector implements CoverageIntentSelector, ConversationInterpreter, ConversationProvider {
   private readonly model: string;
   private readonly fetcher: typeof fetch;
   private readonly timeoutMs: number;
@@ -69,16 +70,8 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector {
     // when a caller accidentally pastes them into chat instead of the auth form.
     if (hasPrivateCoverageInput(question) || isThirdPartyCoverage(question)) return { kind: "clarify" };
 
-    const timeout = AbortSignal.timeout(this.timeoutMs);
-    const signal = requestSignal ? AbortSignal.any([timeout, requestSignal]) : timeout;
-    const manifest = await this.read("/api/tags", { signal });
-    if (!isRecord(manifest) || !Array.isArray(manifest.models)) throw new Error("OLLAMA_INVALID_RESPONSE");
-    const localModel = manifest.models.find((entry: unknown) => isRecord(entry) && entry.name === this.model);
-    if (!isRecord(localModel) || localModel.remote_model || localModel.remote_host ||
-        typeof localModel.size !== "number" || localModel.size <= 0 ||
-        !isRecord(localModel.details) || localModel.details.format !== "gguf") {
-      throw new Error("OLLAMA_LOCAL_MODEL_UNAVAILABLE");
-    }
+    const signal = this.deadline(requestSignal);
+    await this.checkLocalModel(signal);
 
     // With a tool available, small models can call it even for an unclear question.
     // Give the model a separate, strictly parsed abstention decision before tool use.
@@ -97,11 +90,95 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector {
       : selection;
   }
 
-  private chat(question: string, system: string, signal: AbortSignal, config: {
-    format?: typeof ELIGIBILITY_SCHEMA;
+  async interpret(question: string, context: DialogueContext, requestSignal?: AbortSignal): Promise<ConversationIntent> {
+    if (hasPrivateCoverageInput(question) || isThirdPartyCoverage(question) || blocksConversationLookup(question)) {
+      return { intent: "CLARIFY", subject: "NONE", focus: "OVERVIEW" };
+    }
+    const signal = this.deadline(requestSignal);
+    await this.checkLocalModel(signal);
+    const hint = context.kind === "active" ? "There is an active procedure. Do not assume a new procedure refers to it." :
+      context.kind === "pending" ? "The assistant just asked the user which procedure they meant." : "There is no active topic.";
+    const { intent, subject, focus } = await this.structuredChat(question, CONVERSATION_PROMPT + "\n" + hint, CONVERSATION_FIELDS, signal);
+    if (!includes(CONVERSATION_INTENTS, intent) || !includes(SUBJECTS, subject) || !includes(FOCUSES, focus)) {
+      throw new Error("OLLAMA_INVALID_RESPONSE");
+    }
+    return { intent, subject, focus };
+  }
+
+  async ground(question: string, kind: GroundingKind, requestSignal?: AbortSignal): Promise<TurnEvidence> {
+    if (hasPrivateCoverageInput(question) || isThirdPartyCoverage(question) || blocksConversationLookup(question)) {
+      return { match: "NONE", quote: "" };
+    }
+    const matches = kind === "service" ? SERVICE_MATCHES : FOLLOW_UP_MATCHES;
+    const prompt = kind === "service" ? SERVICE_GROUNDING : FOLLOW_UP_GROUNDING;
+    const { match, quote } = await this.structuredChat(question, prompt, {
+      match: enumField(matches), quote: { type: "string" }
+    }, this.deadline(requestSignal));
+    if (!includes(matches, match) || typeof quote !== "string") throw new Error("OLLAMA_INVALID_RESPONSE");
+    return { match, quote };
+  }
+
+  async infer({ messages, schema, timeoutMs, maxOutputTokens }: InferenceRequest, requestSignal: AbortSignal): Promise<unknown> {
+    const budget = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.any([requestSignal, budget]);
+    let payload: unknown;
+    try {
+      await this.checkLocalModel(signal);
+      payload = await this.generate(messages, signal, { format: schema, maxTokens: maxOutputTokens }, 4096);
+    } catch (error) {
+      if (budget.aborted) throw new InferenceDeadlineError();
+      throw error;
+    }
+    const message = assistantMessage(payload);
+    if (message.tool_calls !== undefined && (!Array.isArray(message.tool_calls) || message.tool_calls.length !== 0)) {
+      throw new Error("OLLAMA_INVALID_RESPONSE");
+    }
+    try {
+      return JSON.parse(message.content) as unknown;
+    } catch {
+      throw new Error("OLLAMA_INVALID_RESPONSE");
+    }
+  }
+
+  private deadline(requestSignal?: AbortSignal): AbortSignal {
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    return requestSignal ? AbortSignal.any([timeout, requestSignal]) : timeout;
+  }
+
+  private async checkLocalModel(signal: AbortSignal): Promise<void> {
+    const manifest = await this.read("/api/tags", { signal });
+    if (!isRecord(manifest) || !Array.isArray(manifest.models)) throw new Error("OLLAMA_INVALID_RESPONSE");
+    const localModel = manifest.models.find((entry: unknown) => isRecord(entry) && entry.name === this.model);
+    if (!isRecord(localModel) || localModel.remote_model || localModel.remote_host ||
+        typeof localModel.size !== "number" || localModel.size <= 0 ||
+        !isRecord(localModel.details) || localModel.details.format !== "gguf") {
+      throw new Error("OLLAMA_LOCAL_MODEL_UNAVAILABLE");
+    }
+  }
+
+  private async structuredChat(question: string, system: string, properties: Record<string, unknown>, signal: AbortSignal) {
+    const required = Object.keys(properties);
+    const format = { type: "object", properties, required, additionalProperties: false };
+    const message = assistantMessage(await this.chat(question, system, signal, { format, maxTokens: 128 }));
+    if (message.tool_calls !== undefined && (!Array.isArray(message.tool_calls) || message.tool_calls.length !== 0)) {
+      throw new Error("OLLAMA_INVALID_RESPONSE");
+    }
+    const value: unknown = JSON.parse(message.content);
+    if (!isRecord(value) || Object.keys(value).length !== required.length || !required.every((key) => Object.hasOwn(value, key))) {
+      throw new Error("OLLAMA_INVALID_RESPONSE");
+    }
+    return value;
+  }
+
+  private chat(question: string, system: string, signal: AbortSignal, config: Parameters<OllamaCoverageIntentSelector["generate"]>[2]) {
+    return this.generate([{ role: "system", content: system }, { role: "user", content: question }], signal, config, 2048);
+  }
+
+  private generate(messages: readonly InferenceMessage[], signal: AbortSignal, config: {
+    format?: object;
     tools?: (typeof COVERAGE_TOOL)[];
     maxTokens: number;
-  }): Promise<unknown> {
+  }, contextSize: number): Promise<unknown> {
     return this.read("/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -110,8 +187,8 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector {
         model: this.model,
         stream: false,
         think: false,
-        options: { temperature: 0, num_ctx: 2048, num_predict: config.maxTokens },
-        messages: [{ role: "system", content: system }, { role: "user", content: question }],
+        options: { temperature: 0, num_ctx: contextSize, num_predict: config.maxTokens },
+        messages,
         format: config.format,
         tools: config.tools
       })
@@ -126,23 +203,7 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector {
         await response.body?.cancel();
         throw new Error("OLLAMA_UNAVAILABLE");
       }
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > MAX_RESPONSE_BYTES) throw new Error("OLLAMA_RESPONSE_TOO_LARGE");
-          chunks.push(value);
-        }
-      } finally {
-        void reader.cancel().catch(() => {});
-        reader.releaseLock();
-      }
-      init.signal?.throwIfAborted();
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))) as unknown;
+      return await readInferenceJson(response, init.signal);
     } catch {
       // Avoid propagating request URLs, prompts, provider bodies or transport details.
       throw new Error("OLLAMA_UNAVAILABLE");
@@ -193,6 +254,6 @@ function parseToolCall(call: unknown) {
   return args.serviceCode;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function includes<T extends string>(values: readonly T[], candidate: unknown): candidate is T {
+  return typeof candidate === "string" && values.includes(candidate as T);
 }

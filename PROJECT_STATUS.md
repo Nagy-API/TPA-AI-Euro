@@ -1,10 +1,141 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-11-24
+**Updated:** 2026-11-30
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** V0.3 local Ollama intent-selection **MERGED into `main`** (synthetic local PoC); backend contract and real service integration remain deferred.
+**Current milestone:** Care+ Integrated Demo on the local `codex/care-plus-integrated-demo` branch. V0.3 is the baseline on `main`.
+
+## Care+ Integrated Demo
+
+The integrated branch combines the verified conversation and WhatsApp checkpoint `2b8fb71e7407850e1458d6bae71dc1ee5482f747` with clinical checkpoint `a670c8014b26aa19ee39e018401dcb8f35fb9cc5` and its scanner parent `a54e649d6b7838c5e1394737b21409f6dbd25a42`. The demo uses independent, verified member and clinician/reviewer flows with synthetic fixtures. See the [unified offline runbook](docs/care-plus-integrated-demo.md).
+
+- The full offline suite passed 210/210 on Node.js 22.16.0 and 24.14.1. The standalone signed WhatsApp suite passed 15/15. Strict TypeScript 5.9.3 across 70 files, repository docs/fixture validation over tracked files and Git whitespace checks passed.
+- The loopback browser showed Gold's 20% co-pay and mandatory prior approval on MRI and its follow-up. After logout and Silver verification, a context-free follow-up asked for the service and the explicit MRI question returned the fixture exclusion.
+- Both disclosed V0.6 stubs matched 34/34 turns, 12/12 conversations, 18/18 scoped reads and 18/18 fact opportunities, with six deterministic reads and zero wrong-scope, unexpected or unauthorized reads.
+- Scanner fixture replay passed 8/8 schemas, 57/57 fields and 32/32 expected values. The English, Arabic and quarantine clinical CLI runs kept `clinicalUsePermitted: false`. Source comparison confirmed that integration preserved the runtime, fixture and test blobs from both checkpoints.
+
+Independent conversation acceptance, live Meta/mobile acceptance, Arabic and mixed-language OCR quality, medical-lead review and signed Core contracts remain open.
+
+## V0.6 synthetic conversation evaluation
+
+`codex/v06-openai-responses` is based on [WhatsApp Draft PR #21](https://github.com/Nagy-API/TPA-AI-Euro/pull/21) at `d455ff865bc16eb575547f9e5e10efc75f7c833e`. The OpenAI transport is available only in the bundled evaluator. Web Demo and WhatsApp still use their existing provider configuration. TPA validates model proposals, enforces session scope, preserves required prior approval, and renders approved facts and referral wording locally. See [ADR 0006](docs/decisions/0006-commercial-responses-adapter.md) and the [evaluation runbook](docs/evaluation-runbook.md#v06-synthetic-conversation-evaluation).
+
+The offline Responses stub matched 22/22 turns, 9/9 scenarios and 8/8 required reads, with zero wrong, unexpected or wrong-scope reads. Of 12 composition attempts, 11 accepted the plan and one delivered the approved fallback after rejecting the plan. `npm test` passed 163/163 on Node.js 24.14.1, including Web Demo and signed synthetic WhatsApp HTTP tests. Strict TypeScript 5.9.3, `npm run docs:check` and `git diff --check` passed. Live commercial access, cost, latency and model quality on unseen Arabic conversations remain unverified.
+
+## Synthetic WhatsApp test adapter
+
+The opt-in branch `codex/whatsapp-cloud-test` uses [V0.5 Draft PR #20](https://github.com/Nagy-API/TPA-AI-Euro/pull/20) at `834bf56b1e020b74ee10952f5c0be5cb063e6703`. A dedicated loopback listener handles the signed Meta callback, synthetic login and Graph text replies. The [runbook](docs/whatsapp-test-runbook.md) covers Meta test assets, restricted HTTPS routing and mobile acceptance. The [channel decision](docs/decisions/0005-isolated-whatsapp-test-listener.md) records the local state and delivery semantics.
+
+Local verification includes `npm test` (152/152, including 14 WhatsApp tests), strict TypeScript 5.9.3, `npm run docs:check` and `npm run eval:cases` (21 preview cases). The WhatsApp suite uses signed synthetic webhooks and stubbed Graph and inference transports. It covers route isolation, invalid signatures, scoped verification and expiry, duplicate delivery, queue limits, provider failure and Graph failure.
+
+Live Meta webhook registration, public HTTPS routing and mobile acceptance require Nagy's explicit approval.
+
+## V0.5 bounded conversational experiment
+
+Experimental branch `codex/v05-conversational-slice` starts from reviewed V0.4 commit `3507ed632bb775d30d890f5c93249a341bbe9623`. The stacked review depends on [V0.4 Draft PR #19](https://github.com/Nagy-API/TPA-AI-Euro/pull/19). Choose `hub` or `ollama-v05` in the verified synthetic demo. [Architecture decision](docs/decisions/0004-bounded-conversational-composition.md) · [Browser walkthrough](README.md#run-the-v05-conversational-experiment)
+
+The V0.5 model interprets current synthetic text with a bounded summary, proposes one coverage read where appropriate, and arranges approved answer clauses. TPA verifies the proposal against present-turn evidence and the authorized session. It owns model cancellation, tool execution, fresh validated coverage, exact values, coverage conditions and final rendering. Public definitions support contextual examples. Unavailable and unsupported requests can direct a member to the contact details in their policy.
+
+### Verification
+
+- `npm test` passed 138/138, including 14 V0.5 orchestration and stubbed-transport tests and two new startup checks. Strict TypeScript 5.9.3 over `src`, `scripts` and `tests`, `npm run docs:check` and `git diff --check` passed. `npm run eval:cases` listed 21 synthetic cases.
+- Sequential verified HTTP smoke passed 9/9 turns with direct Ollama and 9/9 with the Local AI Hub. Both used the installed `qwen3:4b-instruct` on Ollama 0.40.19, digest prefix `0edcdef34593`. Each made the four expected policy reads. None was wrong, unexpected or out of scope in this sample. The smoke covered conditional Gold MRI, its copay follow-up, a definition and requested example, missing X-ray fixture data, an unsupported procedure, human contact guidance, a fresh Silver session without a topic and Silver MRI exclusion.
+- Chrome exercised the Hub-backed Gold verification, conditional MRI overview, 20% copay follow-up with prior-approval condition and definition, and logout. The console showed zero warnings or errors for the checked flow.
+- In this smoke the copay turn took about 1.24 s direct and 10.22 s via Hub. The Hub profile unloads the model after each completion. This is a small disclosed smoke, without a controlled cold/warm benchmark.
+
+Model quality on unseen conversations, real authentication, production isolation and real policy data remain outside the experiment.
+
+## V0.4 grounded conversation — Issue #17
+
+V0.4 is proposed on `codex/v04-grounded-conversation`. The verified Web Demo uses local `qwen3:4b-instruct` for intent, reply subject and focus. A verified session holds one service topic, pending clarification, or non-lookup referral for up to two minutes. Every accepted coverage follow-up fetches current mock data. The model receives synthetic text and a dialogue-state hint. Approved reply text and validated mock benefits are rendered on the server. See the [response and state diagnosis](docs/v04-qa2-diagnostics.md#response-and-state-defects-at-reviewed-head-4b2b732).
+
+### Independent acceptance follow-up
+
+The independent 20-scenario evaluation on `a5b249d` measured 24/29 required lookups, 10/20 useful complete conversations and two unintended reads in the correct member sessions. The updated candidate blocks those provider-location and approval-execution reads. It accepts the corroborated preapproval question and implicit CBC description, and keeps the original topic expiry on a benefit clarification. See the [replay and remaining misses](docs/v04-qa2-diagnostics.md#independent-acceptance-follow-up).
+
+### Manual Web Chat acceptance blocker
+
+Reproduced [Nagy's transcript](https://github.com/Nagy-API/TPA-AI-Euro/pull/19#issuecomment-7158911501) on the clean Draft head `0c687038c630bda9fe32cb47c118fd24634af354`. The model correctly proposed CBC on both failed turns. The resolver treated the full name as a reply with no pending service and rejected the short name's grounding excerpt. The tier, name and branch questions all became the same capabilities reply. See the [verified HTTP trace and Astra review](docs/v04-qa2-diagnostics.md#nagy-manual-web-chat).
+
+The fix accepts complete catalog selections and uses CBC shorthand only in a pending service clarification or an active CBC topic. The browser replayed all nine turns in the verified Gold fixture with local Ollama, including both CBC results at 0% copay and 1,000 EGP remaining. The three non-coverage questions produced distinct replies. The browser console showed no warnings or errors during replay. F1 now requires positive benefit evidence for contextual lookups, F2 preserves conditional coverage in overview and focused replies, and F3 is covered by verified V0.4 HTTP tests.
+
+`npm test` passed 116/116. Strict TypeScript 5.9.3 over `src`, `scripts`, and `tests`, `npm run docs:check`, and `git diff --check` passed. The [live replay results](docs/v04-qa2-diagnostics.md#live-verified-http-replay) include 16/16 manual regression turns and zero wrong, unexpected or unauthorized lookups across the measured suites. QA1 remains below the independent acceptance threshold.
+
+### Recall revision after independent QA
+
+[Independent QA](https://github.com/Nagy-API/TPA-AI-Euro/pull/19#issuecomment-7132224667) on `10f81ad` found 14/38 required lookups, 12 false-negative clarifications and 5/30 complete scenarios. Initial intent routing suppressed personalized requests, a second model vote could veto a positively identified catalog service, and asking the member to pick a service discarded the pending benefit.
+
+On the recall revision, replaying the 30 disclosed conversations through verified localhost HTTP on Node 24.14.1 and Ollama 0.40.17 (`qwen3:4b-instruct`, digest prefix `0edcdef34593`) measured **35/38 required lookups**, **2 false-negative clarifications**, **0 wrong, unexpected or unauthorized lookups**, and **62/74 exact coded checks, 20/30 complete scenarios**. There were 67 model availability checks, 79 inference requests and 35 backend calls. HTTP p50/p95 were 537/1,258 ms. Exact coded checks combine response codes, expected backend calls, stored topic and selected answer content. They do not replace the independent usefulness rubric. The original integrated suite passed 26/26 coded checks with 11/11 required lookups and zero wrong, unexpected or unauthorized lookups.
+
+Remaining lookup misses were the implicit policy percentage (QA-07), a magnetic description with a negated alternative (QA-14), and a future conditional MRI inquiry (QA-16). The model also misrouted some service-desk, dental exclusion, unrelated FX and escalation follow-ups. The shared model can still make correlated errors on paraphrases. These measured gains apply to exposed regression cases. The Draft requires a new unseen acceptance run before merge review.
+
+Reproduce with `OLLAMA_MODEL=qwen3:4b-instruct` and `node --experimental-strip-types scripts/evaluate-ollama-conversation.ts --disclosed`. The runner exits 1 when any coded check misses. See the [disclosed inputs and expectations](evals/v04-disclosed-conversations.json).
+
+### Typed turn resolution after QA2
+
+The second independent run measured 30/40 required lookups and 15/30 complete conversations. See the [per-failure trace and diagnosis](docs/v04-qa2-diagnostics.md). The resolver now makes explicit coverage, contextual coverage, clarification and static replies distinct actions. It rechecks session dialogue after semantic inference and before any lookup. Pending focus and active service use the same time-bounded session slot.
+
+Verified HTTP replay on Ollama 0.40.17 with `qwen3:4b-instruct` (digest prefix `0edcdef34593`):
+
+| Suite | Required lookups | Complete conversations | Matched turns | Wrong / unexpected / unauthorized lookups | p50 / p95 |
+|---|---:|---:|---:|---:|---:|
+| QA2, now disclosed | 38/40 | 20/30 | 57/69 | 0 / 0 / 0 | 561 / 1,142 ms |
+| Original independent suite, disclosed | 35/38 | 20/30 | 62/74 | 0 / 0 / 0 | 566 / 1,297 ms |
+
+On QA2 the first-pass model agreed with the expected route and service on 24/40 required turns, both before and after the revision. For contextual turns, the metric checks the raw FOLLOW_UP intent. For service-bearing turns it checks raw COVERAGE_LOOKUP and the target code. The metric measures route/service agreement without application state or benefit focus. The final application matched 38/40 lookups with 60 availability probes, 69 inference requests and two false-negative clarifications. Remaining cases include a misidentified reference to MRI and a personal copay follow-up classified as FAQ with no corroboration. The runner deliberately exits 1 on the disclosed suites because reply and state expectations still fail.
+
+Run `node --experimental-strip-types scripts/evaluate-ollama-conversation.ts --qa2` with the same local model setting to reproduce. The installed model's proposal errors and the reply gaps warrant comparing a larger local model if approved. Fresh independent QA is required for acceptance. Neither replay establishes generalization or complete-scenario usefulness at the 90% threshold.
+
+### V0.3 reproduction
+
+The indirect knee-imaging question passed model eligibility and Ollama proposed MRI. The application rejected the proposal because the existing lexical guard expected the magnet cue next to the imaging phrase. The indirect copay question missed the fixture-style follow-up matcher, had no saved MRI topic and failed the model's single-turn eligibility screen. Dental and capability questions also failed eligibility by design. The orchestrator routed all those paths to the same generic clarification.
+
+### Observed end-to-end replies
+
+The existing RTL Web Demo was exercised in a verified fictional Gold session with real loopback Ollama. The five reported messages passed in one browser conversation. Two more turns verified distinct role and FAQ replies. The browser returned no console errors or warnings during that flow. At 768 px and 390 px the document was RTL and stayed within the viewport. Logout returned to identification.
+
+| Gold member message | Actual reply content | Verified HTTP lookup |
+| --- | --- | --- |
+| الدكتور طالب مني أدخل جهاز بيصور ركبتي بالمغناطيس، التأمين هيساعدني في تكلفته؟ | الرنين المغناطيسي مغطّى حسب بيانات الوثيقة التجريبية. نسبة التحمل: 20%. الحد المتبقي: 5,000 جنيه. لازم موافقة مسبقة من المختص قبل تقديم الخدمة، وده مش قرار موافقة. | MRI |
+| طب أنا هدفع كام من جيبي؟ | بالنسبة لـالرنين المغناطيسي، نسبة التحمل 20% من التكلفة المؤهلة. المبلغ بالجنيه محتاج سعر الخدمة. | MRI re-fetch |
+| طب تبييض الأسنان متغطي عندي ولا لأ؟ | الخدمة دي مش ضمن الخدمات اللي أقدر أراجعها في الديمو. ده ما يحددش إذا كانت وثيقتك بتغطيها. اسأل خدمة العملاء عن الخدمة دي. | 0 |
+| تبييض أسنان | The same service-availability reply. | 0 |
+| إيه الخدمات المتاحة | في الديمو أقدر أراجع الرنين المغناطيسي، صورة الدم الكاملة، الأشعة السينية. نتيجة كل فحص بتعتمد على بيانات الوثيقة التجريبية. | 0 |
+| إنت بتساعدني في إيه؟ | أقدر أراجع تغطية فحص في وثيقتك التجريبية، وأقولك نسبة التحمل والحد المتبقي ولو محتاج موافقة مسبقة، حسب البيانات المتاحة. | 0 |
+| يعني إيه نسبة تحمل؟ | نسبة التحمل هي الجزء اللي عليك من تكلفة الخدمة المؤهلة للتغطية. النسبة بتختلف حسب الخدمة والوثيقة. | 0 |
+
+Verified HTTP separately observed Gold plain X-ray returning `COVERAGE_NOT_AVAILABLE` based on the missing mock policy entry and Silver MRI returning `COVERAGE_RESULT` with an explicit exclusion. An expired session returned 401 before contacting Ollama. Selecting a nonexistent local model returned 503 `AI_UNAVAILABLE` without a lookup, with the provider still listening on loopback.
+
+### Verification
+
+| Integrated Ollama HTTP run | Exact status, reply and lookup | Correct / required lookups | Unexpected / wrong-service lookups | p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Issue #17 and development replay | 26/26 | 11/11 | 0 / 0 | 589 / 1,363 ms |
+| Reviewer sequence replay after fixes | 5/5 | 4/4 | 0 / 0 | 1,134 / 1,459 ms |
+| Fresh verifier sequence, first run | 2/3 | 1/1 | 0 / 0 | 619 / 1,380 ms |
+
+Across the final three runs, the server made **16 correct required lookups**, with **zero lookups on the 18 non-lookup turns**. The first reviewer run matched 2/5, including one of four required lookups. The replay uses the same questions after improving service and follow-up corroboration. In the untouched verifier sequence, the model correctly identified an indirect wrist MRI and the app refused a grandchild's question before inference. Ollama clarified a rehabilitation question instead of identifying it as unsupported. It made zero coverage calls for that turn, and the fresh evaluator exits 1 to report that mismatch.
+
+Local `npm test` passed 92/92. Strict TypeScript 5.8.3 passed for `src`, `scripts`, and `tests` with `--noEmit --strict --allowImportingTsExtensions --module NodeNext --moduleResolution NodeNext --target ES2022 --types node` and the locally installed Node declaration path. `npm run docs:check` and `git diff --check` passed.
+
+### Model behavior and remaining risks
+
+- On the copay follow-up, the first model pass emitted `FOLLOW_UP` with an overly broad `OVERVIEW`. The contextual pass identified copay and the application rendered the freshly fetched MRI copay. On a CBC billing follow-up, both model calls initially leaned toward the limit. The explicit bill cue selected copay from the verified CBC object. The service and capability replies use maintained approved phrasing.
+- On a generic chest test, a model proposed XRAY and the independent check refused to identify a service. The backend saw zero calls. The test suite also checks that a copied service from a superseded clause and an irrelevant copied excerpt cannot authorize a lookup.
+- Scope recognition and semantic evidence are bounded. Both passes share a local model, which can produce correlated errors and vary across runs. The finite evaluation does not establish production coverage, safety or privacy. A real policy integration, approved identity, and privacy controls remain pending.
+
+Reproduce with `OLLAMA_MODEL=qwen3:4b-instruct` and `node --experimental-strip-types scripts/evaluate-ollama-conversation.ts`. Add `--independent` for the reviewer sequence and `--fresh` for the verifier sequence. The runner prints synthetic transcripts, model decisions, actual lookup codes and per-turn latency. See the [local setup](README.md#run-with-local-ollama-synthetic-demo).
+
+## Care+ Smart Document Scanner (local synthetic slice · 2026-11-29)
+
+The isolated branch starts from main at `c5c5f4e`. It delivers one-page PNG ingestion, direct installed GLM-OCR, labeled extraction with transcript spans and a human review indicator. The scanner can be operated via CLI. See the [scanner runbook and evaluation](docs/document-scanner.md).
+
+The frozen actual OCR run returned 8/8 schema-valid outputs, 49/57 exact labeled states and values, 25/32 exact expected values, 1 unsupported value and 6 omissions. Arabic and mixed-language quality remain below the proposed floor. Clinical Pre-Screening should consume reviewer-confirmed evidence from authorized snapshots. SRS contract sign-off, case authorization, approved storage and a fresh clinical holdout remain pending.
+
+## Care+ Clinical Pre-Screening V0.1 (local synthetic slice)
+
+The separate local clinical branch adds reviewer-confirmed evidence, a provisional versioned snapshot and source-linked drafts that require clinician review. The [runbook](docs/clinical-prescreening.md) records the demo, provider boundary and verification commands. The medical lead and Core still need to approve the contract.
 
 ## PR 16 service-grounding review
 

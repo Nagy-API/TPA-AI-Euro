@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { CHAT_TIMEOUT, type CoverageAssistant } from "./coverage-assistant.ts";
+import { chatTimeout, type CoverageAssistant } from "./coverage-assistant.ts";
+import { replyLocale, type ReplyLocale } from "./reply-locale.ts";
 import type { DemoMemberAuth } from "./demo-auth/member-auth.ts";
 import { CHAT_REQUEST_TIMEOUT_MS } from "./contracts.ts";
 
@@ -20,9 +21,13 @@ const DEMO_ASSETS = new Map<string, { type: string; body: Buffer }>(([
   path, { type, body: readFileSync(new URL(`./web-demo/${file}`, import.meta.url)) }
 ] as const));
 
-function demoPage(useOllama: boolean, chatTimeoutMs: number) {
-  const label = useOllama ? "Synthetic Data / Local Ollama" : "Synthetic Data / Offline Simulation / Not Real AI";
-  const description = useOllama
+type DemoDisplayMode = boolean | "hub" | "ollama-v05";
+
+function demoPage(mode: DemoDisplayMode, chatTimeoutMs: number) {
+  const experimental = mode === "hub" || mode === "ollama-v05";
+  const label = experimental ? `Synthetic Data / ${mode === "hub" ? "Local AI Hub" : "Local Ollama"} / V0.5` :
+    mode ? "Synthetic Data / Local Ollama" : "Synthetic Data / Offline Simulation / Not Real AI";
+  const description = experimental ? "محادثة بموديل محلي وتغطية من بيانات وثائق تجريبية. استخدم بيانات وهمية فقط." : mode
     ? "اختيار الخدمة بموديل محلي. استخدم بيانات اختبار وهمية فقط."
     : "محاكاة بدون اتصال خارجي. استخدم بيانات اختبار وهمية فقط.";
   return {
@@ -73,9 +78,9 @@ function isLocalRequest(req: IncomingMessage): boolean {
 /** Both the verified and compatibility demos require explicit enablement and loopback HTTP. */
 export function createDemoServer(
   assistant: CoverageAssistant, demoEnabled: boolean, memberAuth?: DemoMemberAuth,
-  useOllama = false, chatTimeoutMs = CHAT_REQUEST_TIMEOUT_MS
+  displayMode: DemoDisplayMode = false, chatTimeoutMs = CHAT_REQUEST_TIMEOUT_MS
 ) {
-  const page = demoPage(useOllama, chatTimeoutMs);
+  const page = demoPage(displayMode, chatTimeoutMs);
   return createServer(async (req, res) => {
     if (req.url === "/health" && req.method === "GET") {
       writeJson(res, 200, { status: "ok", mode: "demo", productionReady: false });
@@ -114,10 +119,13 @@ export function createDemoServer(
       return;
     }
     const controller = chat ? new AbortController() : undefined;
+    let timeoutLocale: ReplyLocale = "ar-EG";
+    const requestDeadline = chat ? Date.now() + chatTimeoutMs : undefined;
     const deadline = controller && setTimeout(() => {
       controller.abort();
       if (!res.destroyed && !res.writableEnded) {
-        writeJson(res, CHAT_TIMEOUT.status, { code: CHAT_TIMEOUT.code, answer: CHAT_TIMEOUT.answer });
+        const reply = chatTimeout(timeoutLocale);
+        writeJson(res, reply.status, { code: reply.code, answer: reply.answer });
       }
     }, chatTimeoutMs);
     function onClose() {
@@ -138,7 +146,13 @@ export function createDemoServer(
         writeJson(res, session ? 200 : 401, session ?? { error: "VERIFICATION_FAILED" });
         return;
       }
-      const reply = await assistant.answer(token, json.message, controller?.signal);
+      const locale = json.locale;
+      if (locale !== undefined && locale !== "ar-EG" && locale !== "en") {
+        writeJson(res, 400, { error: "INVALID_LOCALE" });
+        return;
+      }
+      timeoutLocale = replyLocale(json.message, locale);
+      const reply = await assistant.answer(token, json.message, controller?.signal, requestDeadline, locale);
       if (controller?.signal.aborted || res.destroyed) return;
       writeJson(res, reply.status, { code: reply.code, answer: reply.answer });
     } catch {

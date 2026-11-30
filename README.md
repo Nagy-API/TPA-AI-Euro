@@ -1,6 +1,6 @@
 # TPA AI Service — In-House AI Layer
 
-> **Status:** V0.3 local Ollama proof of concept and synthetic Web Chat are merged into `main`. Fixture mode remains the default; real TPA integration and production readiness are NOT complete.
+> **Status:** V0.4 grounded conversation is under review for the synthetic Web Demo. Fixture mode remains the default. Real TPA integration and production validation are pending.
 >
 > **Last updated:** 2026-11-24. **GitHub repository:** [`Nagy-API/TPA-AI-Euro`](https://github.com/Nagy-API/TPA-AI-Euro).
 >
@@ -11,6 +11,18 @@
 ده الـAI Layer المقترح لمنصة Third-Party Administrator (TPA) للتأمين الطبي. بنتعلم ونبني بالتوازي؛ بنستخدم Coding Agents في التنفيذ لكن القرارات، الـArchitecture، والاختبارات مسؤوليتنا.
 
 **أول هدف قابل للتسليم:** Policy-aware member assistant مع هوية موثقة وCoverage Lookup باستخدام Mock Backend، ثم real integration بعد اتفاق الفريق على الـAPI contracts.
+
+## Care+ Integrated Demo
+
+Use the [unified offline runbook](docs/care-plus-integrated-demo.md) for the verified Web assistant, signed WhatsApp fixtures, document scanner and Clinical Pre-Screening.
+
+## Care+ document scanner (synthetic demo)
+
+Use the [scanner runbook](docs/document-scanner.md) to scan a fictional prescription or medical report with the installed local OCR model and inspect its evidence and review requirements.
+
+## Care+ Clinical Pre-Screening (synthetic demo)
+
+The [clinical demo](docs/clinical-prescreening.md) turns human-verified source evidence into an evidence-linked draft for clinician review.
 
 ## Product intent
 
@@ -151,11 +163,55 @@ $env:OLLAMA_MODEL = 'qwen3:4b-instruct'
 npm run dev
 ```
 
-Open [the same local Web Demo](http://127.0.0.1:3000/demo) for the public fictional accounts and test codes. Try «الفحص اللي بيصور بالـمغناطيس وأنا جوه الجهاز، التأمين بيشيله؟» and then «وطب نسبة التحمل كام؟». The banner identifies the active mode. Use only synthetic questions and keep credentials, identifiers and private information out of chat. See the [local evaluation and troubleshooting runbook](docs/evaluation-runbook.md#local-ollama-evaluation).
+Open [the same local Web Demo](http://127.0.0.1:3000/demo) for the public fictional accounts and test codes. Try «الدكتور طالب مني أدخل جهاز بيصور ركبتي بالمغناطيس، التأمين هيساعدني في تكلفته؟» and then «طب أنا هدفع كام من جيبي؟». You can also ask «إيه الخدمات المتاحة؟» or «يعني إيه نسبة تحمل؟». Use only synthetic chat questions. Keep credentials and identifiers in the authentication form.
 
-The service checks for a locally installed GGUF model and calls only Ollama on `127.0.0.1:11434`. Ollama first checks intent eligibility, then may select one allowed read-only coverage tool with an MRI, CBC, or XRAY code. The verified session and mock policy engine supply scope and coverage. An unavailable model or invalid provider response returns `AI_UNAVAILABLE` with HTTP 503. Fixture mode remains the default and can be selected by restarting with `DEMO_INTENT_MODE=fixture`.
+The service checks for a local GGUF model and calls only Ollama on `127.0.0.1:11434`. Ollama identifies a conversational intent and selects the subject and focus for an approved Egyptian Arabic reply. For a lookup, a second model call and application evidence checks must agree before the server invokes the read-only mock backend. Benefit amounts, currency, coverage status and preapproval requirements come from the validated backend result. A named service outside the demo returns `UNSUPPORTED_SERVICE`. An allowlisted service without a policy record returns `COVERAGE_NOT_AVAILABLE`. A policy exclusion remains `COVERAGE_RESULT`. An unavailable model or invalid provider response returns `AI_UNAVAILABLE` with HTTP 503.
 
-Chat has a 30-second server deadline and a 35-second browser deadline. A server deadline returns `CHAT_TIMEOUT` with HTTP 503. Recognized third-party requests clarify and clear the remembered topic, and exact co-pay follow-ups use the session's existing topic without another model request. Keep shared chat text synthetic. The input filter blocks recognizable credentials and identifiers while allowing ordinary amounts, percentages, and counts.
+Chat has a 30-second server deadline and a 35-second browser deadline. A server deadline returns `CHAT_TIMEOUT` with HTTP 503. One verified service topic lasts up to two minutes. An accepted follow-up fetches fresh coverage without extending that window. Concurrent Ollama turns in the same session receive `CHAT_BUSY` while the first turn is running. The model gets the current synthetic question and a flag indicating whether a topic exists. Run `node --experimental-strip-types scripts/evaluate-ollama-conversation.ts` with `OLLAMA_MODEL` set for the integrated V0.4 evaluation. Add `--independent` for the reviewer-authored sequence or `--fresh` for the verifier-authored sequence. The older Ollama evaluators exercise the V0.3 selector for historical comparison.
+
+### Run the V0.5 conversational experiment
+
+V0.5 is an opt-in experiment for the verified, synthetic Web Demo. Choose `hub` for the Local AI Hub or `ollama-v05` to run the same conversation logic directly against Ollama. Both use a locally installed model. The existing `fixture` and `ollama` modes still select the fixture and V0.4 paths.
+
+For Hub mode, start the current Local AI Hub HTTP app in a separate PowerShell terminal using the Hub launcher's configured Python environment. Wait for its local `/health` endpoint to report online. Use the Hub's `local-instruct` profile for the matching direct Ollama comparison.
+
+```powershell
+Set-Location -LiteralPath 'N:\LocalAIHub'
+python -B -m uvicorn hub_dashboard:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers --no-access-log
+```
+
+From the TPA repository terminal, run:
+
+```powershell
+$env:ENABLE_DEMO_AUTH = 'true'
+$env:DEMO_AUTH_MODE = 'verified'
+$env:DEMO_INTENT_MODE = 'hub'
+$env:LOCAL_AI_HUB_PROFILE = 'local-instruct'
+npm run dev
+```
+
+For the direct comparison, set `DEMO_INTENT_MODE` to `ollama-v05` and `OLLAMA_MODEL` to the already installed `qwen3:4b-instruct` in the TPA terminal. Restart TPA after changing the mode.
+
+Open [the local Web Demo](http://127.0.0.1:3000/demo). Select Gold and verify with the public test code `135790`.
+
+1. Ask «هل الرنين المغناطيسي مغطى؟» followed by «وطب نسبة التحمل كام؟». Check for conditional coverage including the required prior approval. The overview should show a 20% co-pay and a remaining 5,000 EGP. The follow-up should still say 20% and qualify it with the prior-approval condition.
+2. Ask «يعني إيه الحد المتبقي؟» and then «عايز مثال». The second answer should give an example of that same definition. Try «هل تبييض الأسنان مغطى؟» and «عايز أكلم خدمة العملاء» for unsupported-service and referral replies.
+3. Log out and verify as Silver using `246801`. Start with «وطب نسبة التحمل كام؟» and check that the assistant asks which procedure you mean. Ask for MRI explicitly and check that Silver's test policy shows an exclusion.
+
+The experiment retains up to three sanitized turn summaries per verified session for up to two minutes. Older summaries carry no permission to read coverage. The provider proposes a single read and chooses which approved clauses to include or foreground. TPA checks the proposal against the current question and verified topic, fetches current synthetic coverage, validates the result and renders the exact approved text. See [the V0.5 decision](docs/decisions/0004-bounded-conversational-composition.md) and [verification status](PROJECT_STATUS.md#v05-bounded-conversational-experiment).
+
+### Run the synthetic WhatsApp test adapter
+
+The opt-in adapter runs on a dedicated loopback port and uses the same V0.5 orchestrator and fictional policy fixtures. It verifies Meta webhook deliveries and requires synthetic member verification before a coverage question. See the [Meta test-number setup, restricted HTTPS tunnel and mobile walkthrough](docs/whatsapp-test-runbook.md).
+
+### Run the V0.6 synthetic conversation contract offline
+
+```powershell
+npm run eval:v06 -- --list
+npm run eval:v06 -- --stub
+```
+
+The stub checks the OpenAI Responses adapter and conversation pipeline with fictional data and a scripted transport. A paid run is separately gated and requires explicit approval. See the [V0.6 evaluation runbook](docs/evaluation-runbook.md#v06-synthetic-conversation-evaluation).
 
 ### Later: Run with Claude tool-use (DEFERRED until Nagy approves cost)
 
@@ -163,7 +219,7 @@ Chat has a 30-second server deadline and a 35-second browser deadline. A server 
 ENABLE_DEMO_AUTH=true DEMO_AUTH_MODE=legacy DEMO_INTENT_MODE=claude ALLOW_PAID_LLM=true npm run dev
 ```
 
-Verified mode supports fixture and local Ollama. The deferred Claude experiment requires legacy mode, `DEMO_INTENT_MODE=claude`, `ALLOW_PAID_LLM=true`, and locally configured `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`. Keep credentials out of Git and chat. The adapter receives the question and public fictional service catalog. Use synthetic questions only, pending data-handling approval and a PII minimization design.
+The deferred Claude experiment requires legacy mode, `DEMO_INTENT_MODE=claude`, `ALLOW_PAID_LLM=true`, and locally configured `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`. Keep credentials out of Git and chat. The adapter receives the question and public fictional service catalog. Use synthetic questions only, pending data-handling approval and a PII minimization design.
 
 This integration calls the documented Anthropic Messages HTTPS endpoint directly for now, with a small replaceable adapter; migrating to the official SDK is a planned follow-up. **No real Claude call is claimed as verified** without credentials and measured outputs. Official tool-use docs: https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works
 

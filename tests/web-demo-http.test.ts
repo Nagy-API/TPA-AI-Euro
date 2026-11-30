@@ -81,6 +81,31 @@ test("all demo assets require enablement, verified mode, and a non-production en
   for (const [path] of assets) assert.equal((await fetch(production.url + path)).status, 503);
 });
 
+test("chat accepts an explicit supported reply locale without changing coverage or identity", async (t) => {
+  const { url } = await start(t);
+  const post = (path: string, body: object, sessionToken?: string) => fetch(url + path, {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "content-type": "application/json", ...(sessionToken ? { "x-demo-session": sessionToken } : {}) }
+  });
+  const challenges = "/v1/member-auth/challenges";
+  const member = DEMO_MEMBERS[0];
+  const { challengeId } = await (await post(challenges, { memberIdentifier: member.identifier })).json();
+  const { sessionToken } = await (await post(challenges + "/" + challengeId + "/verify", { oneTimeCode: member.code })).json();
+  const message = "هل الرنين المغناطيسي مغطى؟";
+  const english = await post("/v1/chat", { message, locale: "en" }, sessionToken);
+  const arabic = await post("/v1/chat", { message, locale: "ar-EG" }, sessionToken);
+  assert.equal(english.status, 200);
+  assert.equal(arabic.status, 200);
+  const en = await english.json();
+  const ar = await arabic.json();
+  assert.equal(en.code, "COVERAGE_RESULT");
+  assert.equal(en.code, ar.code);
+  assert.match(en.answer, /20%.*5,000 EGP.*Prior approval is required/);
+  assert.match(ar.answer, /20%.*5,000 جنيه.*موافقة مسبقة/);
+  assert.equal((await post("/v1/chat", { message, locale: "fr" }, sessionToken)).status, 400);
+  assert.equal((await post("/v1/chat", { message, locale: "en" })).status, 401);
+});
+
 test("all demo assets reject a non-loopback Host and foreign Origin", async (t) => {
   const { port, url } = await start(t);
   for (const [path] of assets) {

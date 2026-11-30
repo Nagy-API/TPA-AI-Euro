@@ -14,3 +14,4 @@ coverage/
 secrets/
 *.sqlite
 *.db
+/evals/v06-independent-acceptance.local.json
