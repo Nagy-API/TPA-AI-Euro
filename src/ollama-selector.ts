@@ -2,12 +2,18 @@ import { CHAT_REQUEST_TIMEOUT_MS, isServiceCode, SERVICE_CODES } from "./contrac
 import type { CoverageIntentSelector, ServiceCode, ToolSelection } from "./contracts.ts";
 import { blocksConversationLookup, hasPrivateCoverageInput, isGroundedCoverageService, isThirdPartyCoverage } from "./coverage-input.ts";
 import { CONVERSATION_FIELDS, CONVERSATION_INTENTS, CONVERSATION_PROMPT, enumField, FOLLOW_UP_GROUNDING, FOLLOW_UP_MATCHES, FOCUSES, SERVICE_GROUNDING, SERVICE_MATCHES, SUBJECTS, type ConversationIntent, type ConversationInterpreter, type DialogueContext, type GroundingKind, type TurnEvidence } from "./conversation-intent.ts";
-import { InferenceDeadlineError, isRecord, readInferenceJson, type ConversationProvider, type InferenceMessage, type InferenceRequest } from "./conversation-provider.ts";
+import { readInferenceJson } from "./infrastructure/read-inference-json.ts";
+import { InferenceDeadlineError, type ConversationProvider, type InferenceMessage, type InferenceRequest } from "./ports/conversation-inference.ts";
+import { isRecord } from "./record-validation.ts";
 
 const OLLAMA_URL = "http://127.0.0.1:11434";
 const TOOL = "get_member_coverage";
 const MODEL_NAME = /^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/i;
 const CLOUD_NAME = /(?:^|[:._-])cloud(?:$|[:._-])/i;
+
+export function assertLocalOllamaModel(model: string): void {
+  if (typeof model !== "string" || !MODEL_NAME.test(model) || CLOUD_NAME.test(model)) throw new Error("OLLAMA_MODEL_NOT_LOCAL");
+}
 
 const CATALOG = "MRI = magnetic resonance imaging (تصوير بالرنين المغناطيسي); CBC = complete blood count examining red cells, white cells and platelets (صورة دم كاملة أو عد خلايا الدم والصفائح); XRAY = plain X-ray/radiograph (أشعة سينية أو أشعة عادية).";
 const CORRECTED_SERVICE = "If the user explicitly rules out or corrects a service, count only the service they now want checked.";
@@ -59,7 +65,7 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector, Con
   private readonly timeoutMs: number;
 
   constructor(model: string, fetcher: typeof fetch = fetch, timeoutMs = CHAT_REQUEST_TIMEOUT_MS) {
-    if (!MODEL_NAME.test(model) || CLOUD_NAME.test(model)) throw new Error("OLLAMA_MODEL_NOT_LOCAL");
+    assertLocalOllamaModel(model);
     this.model = model;
     this.fetcher = fetcher;
     this.timeoutMs = timeoutMs;

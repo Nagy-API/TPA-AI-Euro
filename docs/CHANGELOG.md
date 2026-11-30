@@ -170,3 +170,9 @@
 
 - Combined the verified conversation and WhatsApp stack with the scanner and clinical checkpoints on a local integration branch. The combined script list exposes each original entry point.
 - Added the [unified offline runbook](care-plus-integrated-demo.md) for verified Web chat, signed WhatsApp fixtures, scanner replay and evidence-backed clinical draft review.
+
+## 2026-11-30 — Care+ layered conversation inference
+
+- Published the integrated baseline as [Draft PR #25](https://github.com/Nagy-API/TPA-AI-Euro/pull/25). Hosted offline tests and docs checks passed.
+- Separated the conversational inference port from Hub and shared HTTP transport code. Composed the existing local providers at Web and WhatsApp startup and covered provider substitution, closed startup and safe turn failures. [Composition decision](decisions/0007-conversation-inference-composition.md)
+- Independently re-ran the baseline and layered checkpoint offline and confirmed the provider boundary and synthetic scope. Recorded the Core contract and cancellation approval gates.

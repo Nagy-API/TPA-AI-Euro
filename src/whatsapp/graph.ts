@@ -1,4 +1,5 @@
-import { isRecord, readInferenceJson } from "../conversation-provider.ts";
+import { readInferenceJson } from "../infrastructure/read-inference-json.ts";
+import { isRecord } from "../record-validation.ts";
 import type { WhatsAppConfig } from "./config.ts";
 
 export async function sendWhatsAppText(

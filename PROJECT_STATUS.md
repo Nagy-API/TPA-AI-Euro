@@ -4,7 +4,19 @@
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** Care+ Integrated Demo on the local `codex/care-plus-integrated-demo` branch. V0.3 is the baseline on `main`.
+**Current milestone:** First layered architecture checkpoint for review against the Integrated Demo. V0.3 is the baseline on `main`.
+
+## Care+ layered architecture
+
+The first slice separates local provider selection and dependency composition from the verified conversation application. The application uses the neutral conversation inference port and bounded failure handling. Hub and Ollama retain their existing model/profile settings. OpenAI Responses keeps its evaluator-only gates. OCR and clinical ordering retain separate capability contracts. [Decision and dependency diagram](docs/decisions/0007-conversation-inference-composition.md)
+
+The integrated baseline `10b9db984ae36dd13f874121759ad23eb7a72a8e` is published as [Draft PR #25](https://github.com/Nagy-API/TPA-AI-Euro/pull/25) against `main`. Its hosted offline suite passed 210/210 and its docs and fixtures check passed. [AI tests](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46390138209) · [Docs and fixtures](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46390138220)
+
+- Independent local verification from exact Git archives passed 210/210 tests on the integrated baseline with Node 22.16.0 and 217/217 on the layered checkpoint with Node 22.16.0 and 24.14.1. Strict TypeScript 5.9.3 checked 70 baseline files and 78 checkpoint files with zero diagnostics. Documentation, fixture validation and Git whitespace checks passed.
+- Both disclosed bilingual stubs matched 34/34 turns and 18/18 scoped reads with zero wrong-scope, unauthorized or unexpected reads. The scanner fixture replay and the three clinical fixtures ran offline. Each clinical fixture retained mandatory clinician review.
+- Independent architecture and defensive security checks confirmed the dependency direction, trusted synthetic scope and fail-closed provider handling. The baseline backend port still needs a cancellation argument for the first Core adapter. Reauthorization and late-result suppression are part of that contract review.
+
+Next, complete WP1A with Core, Node and Security. Signed Core contracts, independent conversation acceptance, live channel delivery and medical-lead review remain open.
 
 ## Care+ Integrated Demo
 

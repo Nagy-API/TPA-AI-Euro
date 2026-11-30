@@ -3,7 +3,8 @@ import {
   FOLLOW_UP_MATCHES, SERVICE_GROUNDING, SERVICE_MATCHES, SUBJECTS,
   type BenefitTerm, type ConversationIntent, type ConversationNote, type DialogueContext, type GroundingKind, type TurnEvidence
 } from "./conversation-intent.ts";
-import { InferenceDeadlineError, isRecord, type ConversationProvider, type InferenceMessage, type InferenceRequest, type ObjectSchema } from "./conversation-provider.ts";
+import { InferenceDeadlineError, type ConversationProvider, type InferenceMessage, type InferenceRequest, type ObjectSchema } from "./ports/conversation-inference.ts";
+import { isRecord } from "./record-validation.ts";
 import { FAQ_DEFINITIONS } from "./conversation-replies.ts";
 import { normalizeArabic } from "./coverage-input.ts";
 import { replyCopy, type ReplyLocale } from "./reply-locale.ts";

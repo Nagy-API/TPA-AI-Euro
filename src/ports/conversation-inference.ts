@@ -1,0 +1,21 @@
+export type InferenceMessage = Readonly<{ role: "system" | "user" | "assistant"; content: string }>;
+export type ObjectSchema = Readonly<{
+  type: "object";
+  properties: Record<string, object>;
+  required: readonly string[];
+  additionalProperties: false;
+}>;
+export type InferenceRequest = Readonly<{
+  stage?: "interpret" | "ground" | "compose";
+  messages: readonly InferenceMessage[];
+  schema: ObjectSchema;
+  timeoutMs: number;
+  maxOutputTokens: number;
+}>;
+
+/** Structured inference boundary. TPA validates the returned value before using it. */
+export interface ConversationProvider {
+  infer(request: InferenceRequest, signal: AbortSignal): Promise<unknown>;
+}
+
+export class InferenceDeadlineError extends Error {}

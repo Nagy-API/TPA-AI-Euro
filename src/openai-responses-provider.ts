@@ -1,7 +1,6 @@
-import {
-  InferenceDeadlineError, isRecord, readInferenceJson,
-  type ConversationProvider, type InferenceRequest
-} from "./conversation-provider.ts";
+import { readInferenceJson } from "./infrastructure/read-inference-json.ts";
+import { InferenceDeadlineError, type ConversationProvider, type InferenceRequest } from "./ports/conversation-inference.ts";
+import { isRecord } from "./record-validation.ts";
 
 export const OPENAI_MODEL = "gpt-6.2-sol";
 export const OPENAI_MAX_OUTPUT_TOKENS = 1024;

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ConversationExperiment } from "../src/conversation-experiment.ts";
-import { HubConversationProvider, type ConversationProvider } from "../src/conversation-provider.ts";
+import { HubConversationProvider } from "../src/infrastructure/hub-conversation-provider.ts";
+import type { ConversationProvider } from "../src/ports/conversation-inference.ts";
 import { isServiceCode, type Coverage, type ServiceCode } from "../src/contracts.ts";
 import { CoverageAssistant } from "../src/coverage-assistant.ts";
 import { DEMO_MEMBERS } from "../src/demo-auth/fixtures.ts";
