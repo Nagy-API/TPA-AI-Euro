@@ -10,6 +10,7 @@ import { resolveBoundedBenefit, resolveTurn } from "./turn-resolution.ts";
 import { continuedFaq, FAQ_EXAMPLES, isFaqSubject, type ConversationExperiment } from "./conversation-experiment.ts";
 import { InferenceDeadlineError } from "./ports/conversation-inference.ts";
 import { replyCopy, replyLocale, type ReplyLocale } from "./reply-locale.ts";
+import type { CoreCoverageConversation } from "./core-coverage-conversation.ts";
 
 export type AssistantReply = Readonly<{ status: number; code: string; answer: string }>;
 type ConversationDelivery = {
@@ -35,17 +36,19 @@ export class CoverageAssistant {
   private readonly memberAuth?: DemoMemberAuth;
   private readonly interpreter?: ConversationInterpreter;
   private readonly experiment?: ConversationExperiment;
+  private readonly coreConversation?: CoreCoverageConversation;
   private readonly inFlight = new WeakSet<VerifiedSession>();
   private readonly replyLocales = new WeakMap<VerifiedSession, ReplyLocale>();
   constructor(
     backend: TpaBackend, selector: CoverageIntentSelector, memberAuth?: DemoMemberAuth,
-    interpreter?: ConversationInterpreter, experiment?: ConversationExperiment
+    interpreter?: ConversationInterpreter, experiment?: ConversationExperiment, coreConversation?: CoreCoverageConversation
   ) {
     this.backend = backend;
     this.selector = selector;
     this.memberAuth = memberAuth;
     this.interpreter = interpreter;
     this.experiment = experiment;
+    this.coreConversation = coreConversation;
   }
 
   async answer(
@@ -72,6 +75,16 @@ export class CoverageAssistant {
     if (remainingMs <= 0) return verificationRequired(locale);
     const expiry = remainingMs <= CHAT_REQUEST_TIMEOUT_MS ? AbortSignal.timeout(remainingMs) : undefined;
     const signal = requestSignal && expiry ? AbortSignal.any([requestSignal, expiry]) : requestSignal ?? expiry;
+    if (this.coreConversation) {
+      if (this.inFlight.has(session)) return { status: 409, code: "CHAT_BUSY", answer: replyCopy.busy[locale] };
+      this.replyLocales.set(session, locale);
+      this.inFlight.add(session);
+      try {
+        return await this.coreConversation.answer(session, sessionToken, message, locale, signal);
+      } finally {
+        this.inFlight.delete(session);
+      }
+    }
     if ((this.interpreter || this.experiment) && this.memberAuth) {
       if (this.inFlight.has(session)) {
         return { status: 409, code: "CHAT_BUSY", answer: replyCopy.busy[locale] };

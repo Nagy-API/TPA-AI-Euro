@@ -1,4 +1,6 @@
-# Current handoff — TPA AI Euro (2026-11-30)
+# Current handoff — TPA AI Euro (2026-12-02)
+
+**Updated AIS gateway** — Use `codex/care-plus-core-gateway` based on [Draft PR #26](https://github.com/Nagy-API/TPA-AI-Euro/pull/26) at `2b6290bc697843575a60f0b622c9efe5f71403dc`. Follow the [Core runbook](docs/care-plus-core-contract-review.md) for the updated wire contract, mocked Web chat and live activation gates. The next acceptance step is the sanitized staff-login response contract and authorized synthetic Core verification. Recommended model and effort for the authorization review is GPT-6.2 Sol — High.
 
 **Care+ layered architecture** — Review this checkpoint against the [Integrated Demo](https://github.com/Nagy-API/TPA-AI-Euro/pull/25). Use the [composition decision](docs/decisions/0007-conversation-inference-composition.md) and [verification record](PROJECT_STATUS.md#care-layered-architecture). Next, use WP1A with Core, Node and Security to sign off on one delegated coverage read, its authorization matrix and synthetic contract fixtures. Approve the implementation base before starting WP2. Recommended model and effort for the identity boundary review is GPT-6.2 Sol — High.
 

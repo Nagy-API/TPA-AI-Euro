@@ -106,7 +106,7 @@ async function setup(t: TestContext) {
 
 test("WhatsApp startup is explicitly enabled, local inference only, and fail-closed on config", () => {
   for (const values of [
-    { ENABLE_WHATSAPP_TEST: "" }, { NODE_ENV: "production" }, { WHATSAPP_INTENT_MODE: "claude" },
+    { ENABLE_WHATSAPP_TEST: "" }, { NODE_ENV: "production" }, { WHATSAPP_INTENT_MODE: "claude" }, { TPA_BACKEND: "core" },
     { WHATSAPP_ALLOWED_SENDERS: "*" }, { WHATSAPP_WABA_ID: "" }, { WHATSAPP_PHONE_NUMBER_ID: "../messages" },
     { WHATSAPP_GRAPH_VERSION: "https://example.invalid" }, { WHATSAPP_ACCESS_TOKEN: "" },
     { WHATSAPP_APP_SECRET: "" }, { WHATSAPP_VERIFY_TOKEN: "" }, { WHATSAPP_PORT: "0" }

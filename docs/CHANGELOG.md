@@ -176,3 +176,13 @@
 - Published the integrated baseline as [Draft PR #25](https://github.com/Nagy-API/TPA-AI-Euro/pull/25). Hosted offline tests and docs checks passed.
 - Separated the conversational inference port from Hub and shared HTTP transport code. Composed the existing local providers at Web and WhatsApp startup and covered provider substitution, closed startup and safe turn failures. [Composition decision](decisions/0007-conversation-inference-composition.md)
 - Independently re-ran the baseline and layered checkpoint offline and confirmed the provider boundary and synthetic scope. Recorded the Core contract and cancellation approval gates.
+
+## 2026-12-02 — Care+ Core gateway synthetic development integration
+
+- Added context and category estimates through the Core backend adapter and Web composition. Core mode requires an independently bound synthetic grant.
+- Added response validation and member-field projection, deadlines and cancellation, post-read grant checks, redacted diagnostics and deterministic financial text. See the [Core runbook and remaining gates](care-plus-core-contract-review.md).
+
+## 2026-12-02 — Updated AIS sessions and service-specific coverage
+
+- Updated the Core transport for ephemeral session issuance and revocation, revised context and estimate DTOs and a separate service-coverage lookup.
+- Connected Arabic and English service queries and session-scoped follow-ups to the existing Web assistant. Added the injectable staff-authentication boundary and kept live activation gated on the verified staff-login response.

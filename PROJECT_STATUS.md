@@ -1,10 +1,18 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-11-30
+**Updated:** 2026-12-02
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** First layered architecture checkpoint for review against the Integrated Demo. V0.3 is the baseline on `main`.
+**Current milestone:** Updated AIS gateway integration and service-specific Web chat implemented and under offline review. Live Core activation remains gated. V0.3 is the baseline on `main`.
+
+## Care+ Core gateway
+
+The Core adapter uses the updated OpenAPI contract for five-minute AIS issuance, scoped context, service lookup, category estimation and logout revocation. The existing Web assistant uses service-specific coverage for bounded Arabic and English questions and refreshes verified follow-ups by service code. Category estimation remains a separate typed operation with an explicit cost. The mock remains the default.
+
+The publication candidate passed 245/245 offline tests on Node.js 22.16.0, including 28 Core tests. Strict TypeScript 5.9.3 checked 87 files with no diagnostics. Docs and fixture validation and Git whitespace checks passed. Authenticated live Core requests remain unverified.
+
+The updated specification documents bearer authentication, typed gateway responses and read-only lookup and estimate flags. The staff-login success body, actual role and OTP enforcement, tenant isolation, credential revocation and read-only runtime behavior remain acceptance gates. The ordinary entry point fails closed without confirmed service authentication. See the [Core runbook](docs/care-plus-core-contract-review.md).
 
 ## Care+ layered architecture
 
