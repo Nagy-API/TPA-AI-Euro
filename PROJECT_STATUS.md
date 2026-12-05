@@ -1,10 +1,40 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-11-30
+**Updated:** 2026-12-05
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** First layered architecture checkpoint for review against the Integrated Demo. V0.3 is the baseline on `main`.
+**Current milestone:** The bilingual Core coverage checkpoint passed offline and fixture browser acceptance. A fresh authenticated replay against the synthetic LAN is pending. V0.3 is the baseline on `main`.
+
+## Care+ live service resolution
+
+On 5 December 2026, an authorized synthetic session verified OTP, staff authentication, AIS context and service lookup. All five reported inputs dispatched coverage GETs. Core returned HTTP 200 with three distinct codes for MRI and four for CBC in Arabic and English, with no exact code or name for the common queries. The Web app returned `CLARIFICATION_NEEDED`. Exact catalog-code requests also returned broader lists with one exact code each.
+
+The browser now displays those catalog services as numbered choices with authoritative names and codes. A click, a numbered or ordinal reply, or a unique displayed name or code selects the service from a session-bound list. The exact-code read validates coverage anew. Chrome verified both languages, co-pay and preapproval follow-ups, unknown service, replacement of stale choices, and logout.
+
+The recovered synthetic LAN evidence records explicit UTC expiry and successful OTP with a matching member tenant. Both compatibility paths are retired. A fresh read of the live Swagger document confirmed typed staff login and member OTP responses. The shared authentication DTO still describes `tenantCode` as nullable. The Node decoder requires a matching non-null tenant for the Member role. See the [Core contract review](docs/care-plus-core-contract-review.md#live-service-coverage-resolution).
+
+The resumed checkpoint is based on the published Draft PR #27 head `af115a8c6e30530cb03e4b967e27893555035309`. It accepts exact displayed labels and codes within a verified pending list, fences reads by the earlier Core context expiry, keeps the top of long choice lists visible, and discards private input from the Web composer. Local checks passed on Node 24.14.1 (276 full tests and 62 focused Core and conversation tests with `TZ=Africa/Cairo`), and strict TypeScript 5.9.3 passed across 91 files. The fixture browser run verified six choices at 390×640 and bilingual MRI and CBC at 768×900 and 1440×900, with click, keyboard, typed selections, both follow-ups, safe errors and logout.
+
+Automatic approval review blocked startup over plaintext LAN HTTP. The authorized development sandbox has no HTTPS endpoint. Fresh authenticated browser acceptance and independent upstream revocation confirmation remain pending for the local operator. [Manual live acceptance](docs/care-plus-core-contract-review.md#manual-live-acceptance)
+
+## Care+ Core authentication
+
+An earlier synthetic run identified a context expiry serialization defect. The live replay confirmed explicit UTC, and current parsing requires it. [Historical wire evidence](docs/care-plus-core-contract-review.md#core-context-expiry-serialization-defect)
+
+The Web application validates the team-confirmed Core staff and OTP response fields at runtime. It issues local sessions only after verified OTP for a designated card with the exact provisioned subject and tenant. AIS issuance and context must both confirm that tenant before protected reads. The browser receives only the local bearer after verification. Failed Core requests across `/v1/chat` and the gateway routes emit redacted structured diagnostics (`operation`, `step`, `code`, `upstreamStatus`, `elapsedMs`, `reason`) to stderr without leaking secrets or substituting mock results.
+
+The patched candidate passed 270/270 offline regressions on Node.js 24.14.1. The 53 focused Core authentication and gateway tests also passed with `TZ=Africa/Cairo`. Strict TypeScript 5.9.3 passed across 91 files with ES2024, and repository documentation and fixture validation passed.
+
+Core currently trusts the AiOrchestrator service to request AIS for a verified card. Core-side Member JWT delegation and secure transport remain production gates.
+
+## Care+ Core gateway
+
+The Core adapter uses the updated OpenAPI contract for five-minute AIS issuance, scoped context, service lookup, category estimation and logout revocation. The existing Web assistant uses service-specific coverage for bounded Arabic and English questions and refreshes verified follow-ups by service code. Category estimation remains a separate typed operation with an explicit cost. The mock remains the default.
+
+The publication candidate passed 245/245 offline tests on Node.js 22.16.0, including 28 Core tests. Strict TypeScript 5.9.3 checked 87 files with no diagnostics. Docs and fixture validation and Git whitespace checks passed. Authenticated live Core requests remain unverified.
+
+The updated specification documents bearer authentication, typed gateway and authentication responses, and read-only lookup and estimate flags. The ordinary entry point fails closed without confirmed service authentication. The current synthetic acceptance and remaining production gates are in the [Core runbook](docs/care-plus-core-contract-review.md).
 
 ## Care+ layered architecture
 

@@ -32,7 +32,7 @@ main { padding-block: clamp(1.5rem, 5vw, 3rem); }
 .disclosure span { font-size: .92rem; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 330px); gap: 1.25rem; align-items: start; }
-.layout:has(.fixtures[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.layout:has(.fixtures[hidden]), [data-core-mode="true"] .layout { grid-template-columns: minmax(0, 1fr); }
 .panel { background: #fff; border: 1px solid var(--border); border-radius: 16px; }
 .journey-content, .fixtures { padding: clamp(1rem, 3vw, 1.5rem); }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); list-style: none; margin: 0; padding: 0 .85rem; border-block-end: 1px solid var(--border); color: var(--muted); text-align: center; font-size: .9rem; }
@@ -73,6 +73,9 @@ button { min-height: 44px; padding: .45rem .85rem; border: 1px solid transparent
 .message.member { margin-inline-start: auto; background: #def1eb; border-color: #c3e5da; }
 .message strong { display: block; font-size: .8rem; color: var(--accent); }
 .message p { white-space: pre-wrap; }
+.service-choices { display: grid; gap: .35rem; list-style: none; margin: .5rem 0 0; padding: 0; }
+.service-choices button { width: 100%; text-align: start; line-height: 1.4; overflow-wrap: anywhere; }
+.service-choice-code { display: block; font-size: .78em; margin-block-start: .18rem; }
 .suggestions { margin-block-end: .75rem; }
 .suggestion { font-size: .87rem; }
 .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }

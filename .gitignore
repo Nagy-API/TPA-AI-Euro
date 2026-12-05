@@ -15,3 +15,6 @@ secrets/
 *.sqlite
 *.db
 /evals/v06-independent-acceptance.local.json
+
+# Local review and diagnostic artifacts (not for the public repository)
+/artifacts/

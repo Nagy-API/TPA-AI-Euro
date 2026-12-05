@@ -32,6 +32,8 @@ for path in ROOT.rglob("*.md"):
             errors.append(f"broken local link: {path.relative_to(ROOT)} -> {target}")
 
 for path in ROOT.rglob("*.json"):
+    if any(part in {"secrets", ".git", "node_modules"} for part in path.relative_to(ROOT).parts):
+        continue
     try:
         json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:

@@ -1,4 +1,8 @@
-# Current handoff — TPA AI Euro (2026-11-30)
+# Current handoff — TPA AI Euro (2026-12-05)
+
+**Core service resolution** — The recovered LAN recording showed 3 MRI choices and 4 CBC choices in both languages. The resumed checkpoint fixed typed selection, expiry fencing and mobile menu visibility. The full suite and fixture browser acceptance passed. Fresh live acceptance of the final checkpoint is pending because automatic review rejected the plaintext LAN startup and the sandbox has no HTTPS endpoint. Use the [manual live acceptance procedure](docs/care-plus-core-contract-review.md#manual-live-acceptance). Recommended model and effort for a subsequent integration review is GPT-6.2 Sol — High.
+
+**Core staff and OTP authentication** — The publication candidate is based on [Draft PR #27](https://github.com/Nagy-API/TPA-AI-Euro/pull/27) at `af115a8c6e30530cb03e4b967e27893555035309`. The Web journey binds the verified OTP subject and matching tenant, checks AIS issuance and context, and emits redacted step diagnostics. [Synthetic LAN runbook](docs/care-plus-core-contract-review.md)
 
 **Care+ layered architecture** — Review this checkpoint against the [Integrated Demo](https://github.com/Nagy-API/TPA-AI-Euro/pull/25). Use the [composition decision](docs/decisions/0007-conversation-inference-composition.md) and [verification record](PROJECT_STATUS.md#care-layered-architecture). Next, use WP1A with Core, Node and Security to sign off on one delegated coverage read, its authorization matrix and synthetic contract fixtures. Approve the implementation base before starting WP2. Recommended model and effort for the identity boundary review is GPT-6.2 Sol — High.
 
