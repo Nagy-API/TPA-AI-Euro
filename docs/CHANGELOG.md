@@ -186,3 +186,32 @@
 
 - Updated the Core transport for ephemeral session issuance and revocation, revised context and estimate DTOs and a separate service-coverage lookup.
 - Connected Arabic and English service queries and session-scoped follow-ups to the existing Web assistant. Added the injectable staff-authentication boundary and kept live activation gated on the verified staff-login response.
+
+## 2026-12-02 — Core staff authentication and member OTP
+
+- Wired the Core staff response decoder and the real member OTP request and verify paths into synthetic Web startup. Bound each local grant to a provisioned card, subject and tenant before AIS issuance.
+- Preserved redacted responses, expiry, AIS revocation and the offline default. Documented secure local injection and the independent verifier's acceptance window.
+- Added a direct DPAPI subject handoff for Member A, tenant checks before protected reads, and focused regression coverage for AIS cleanup, bilingual service queries and category balance invariance.
+- Added safe redacted Core diagnostic reporting (`operation`, `step`, `code`, `upstreamStatus`, `elapsedMs`, `reason`) across `/v1/chat` and all Core gateway/auth boundaries, tolerated omitted optional auth display fields, sub-second context expiry rounding and case-normalized lookup echoes, gated null member tenant acceptance behind explicit `TPA_CORE_ALLOW_NULL_MEMBER_TENANT=true`, freed released logouts before active session capacity checks, and hardened `scripts/start-core-synthetic.ps1` and `scripts/validate_repository.py`.
+
+## 2026-12-03 — Synthetic Core context expiry compatibility
+
+- Replayed the live seven-digit context expiry without a timezone. The synthetic Web adapter validates it as UTC and requires equality with the issued AIS expiry at millisecond precision. Production validation requires explicit UTC.
+- Added regressions for verified context and chat, explicit UTC, invalid dates and types, expiry mismatch, session expiry, and production rejection. The [Core runbook](care-plus-core-contract-review.md#core-context-expiry-serialization-defect) records the serialization defect and the upstream correction.
+
+## 2026-12-05 — Core service coverage resolution on Draft PR #27
+
+- Verified live that Core returns multiple distinct rows for common MRI and CBC queries and returns those broader lists even when an explicit code identifies one row.
+- Resolved a unique exact code in the gateway before applying the existing coverage validation. Added regressions for the exact-code follow-up, duplicate codes and malformed selected coverage.
+- Live synthetic replay confirmed bilingual exact-code coverage, follow-ups, unknown service clarification and logout. [Sanitized evidence](care-plus-core-contract-review.md#live-service-coverage-resolution)
+
+## 2026-12-05 — Bilingual Core catalog choices
+
+- Projected authoritative service names and codes for multiple catalog matches. Added numbered Web buttons and typed selections backed by a short-lived, verified-session list. Selection and follow-ups re-read coverage by exact code.
+- Distinguished empty catalog searches from multiple matches. Verified the live Chrome workflow in both languages, including selection, follow-ups and logout.
+- Removed the timezone-free context and null member tenant fallbacks after the authorized sandbox passed with strict validation.
+
+## 2026-12-05 — Core coverage checkpoint review
+
+- Recovered the uncommitted Core diff on Draft PR #27. Fixed typed selection of displayed catalog labels and codes, enforced the earlier validated context expiry, and improved the Web handling of long lists and rejected private input.
+- Verified the complete offline suite, focused Cairo-time Core and conversation tests, strict TypeScript, and fixture browser acceptance at mobile, tablet and desktop widths. Confirmed typed auth responses from live Swagger. Fresh authenticated LAN acceptance is pending for the local operator. [Manual live acceptance](care-plus-core-contract-review.md#manual-live-acceptance)

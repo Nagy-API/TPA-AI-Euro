@@ -1,59 +1,85 @@
-# Care+ Core gateway integration
+# Care+ Core authentication and synthetic LAN runbook
 
-**Status on 2026-12-02** — The existing Web application uses the updated AIS contract with mocked Core transport. Live activation remains gated on the verified staff-login response and synthetic acceptance. The work continues from [Draft PR #26](https://github.com/Nagy-API/TPA-AI-Euro/pull/26) at `2b6290bc697843575a60f0b622c9efe5f71403dc`.
+This update is layered on [Draft PR #27](https://github.com/Nagy-API/TPA-AI-Euro/pull/27). The earlier independent Core verification reported 55 passes, five tier-label discrepancies and four skipped checks. That report covered staff login, OTP for three designated members, AIS issuance, tenant and token matching, JWT enforcement, static QR rejection and revocation. The focused Member A handoff and integrated Web acceptance require their own evidence.
 
-## Verified OpenAPI differences
+## Runtime contract and access boundary
 
-The updated sandbox OpenAPI document was retrieved directly. The table records its wire contract. The service-role restrictions, enforcement of prior OTP, member isolation and read-only behavior need authenticated runtime verification.
+- `subjectId` is a string. Provision the exact subject and tenant for each designated card from the verifier's trusted mapping. Successful `Member` OTP verification requires both values to match.
+- The app requests a five-minute AIS grant within Core's 5–120-minute range. AIS issuance must return the provisioned tenant. Before returning context or dispatching either service lookup or category estimation, Node compares the AIS context tenant, token echo and session expiry with the expected tenant and issued AIS grant. The earliest of local, AIS and context expiry bounds release of protected data. The application discards the context preflight's balance for coverage requests.
+- Tier labels such as `Gold (Class A)` and `Silver (Class B)` are display fields. Authorization uses the bound subject, expected tenant and AIS verification; it never reads tier labels.
+- The browser receives a challenge ID and then an opaque local bearer. Staff and member JWTs, AIS tokens and raw OTP previews stay out of browser responses, chat and logs. Local sessions expire at the earlier of the member credential expiry returned by Core or 15 minutes. Logout closes local access and revokes AIS. If Core revocation fails, the browser offers a retry for up to 60 seconds, capped by the local expiry.
+- If the AIS issuance response is lost, the app blocks reissuing from that local session and reports upstream cleanup as unconfirmed. Confirm release or expiry with Core before reusing the account.
+- Core currently trusts the AiOrchestrator service when issuing an AIS token for a verified card. Production remains disabled pending verified Member JWT delegation and approved transport. The offline mock remains the default. Errors in Core mode do not substitute fixture results.
 
-| Operation | Verified request and response differences |
-| --- | --- |
-| `POST /api/AiGateway/session` | Accepts `verifiedCardNumber` and optional `ttlMinutes`. The response schema includes `memberToken`, `expiresAtUtc` and `tenantCode`. The operation summary specifies an ephemeral `AIS-*` token. |
-| `POST /api/AiGateway/session/revoke` | Accepts `memberToken`. The response includes the token, `isRevoked` and `revokedAtUtc`. |
-| `GET /api/AiGateway/{memberToken}/context` | The masked DTO includes session expiry, tenant, token echo and the existing balance. Node verifies the binding and releases only `individualRemainingAmount`. |
-| `GET /api/AiGateway/{memberToken}/services/coverage` | Accepts `query`, and optional `category` and `providerCode`. The result contains `isReadOnlyLookup`, the echoed query and `matchedServices`. Item fields include coverage, prior approval, co-pay, remaining balances and a nullable indicative network price in EGP. This operation takes no estimated cost. |
-| `POST /api/AiGateway/{memberToken}/check-coverage` | Retains category and explicit cost. The new result contains `isReadOnlySimulation` and `estimatedCost`. The new DTO drops `grossAmount` and the internal pool fields. |
-| `POST /api/Auth/staff-login` | Documents the `username` and `password` request. The successful response schema is missing. The request adapter accepts a separately supplied response decoder and checks the decoded role, token shape and expiry. The ordinary entry point has no decoder. |
+## Core context expiry serialization defect
 
-OpenAPI declares a global JWT bearer scheme. Gateway operations document 401 and 403 with `ApiErrorResponseDto`, with selected 400 and 404 responses. The document does not specify operation-specific roles, the meaning of every 404, or the evidence Core checks before accepting a `verifiedCardNumber`. Node maps errors to fixed application codes and keeps upstream response content out of ordinary logs.
+Live synthetic Core returned HTTP 200 with seven fractional digits and a `Z` suffix for AIS issuance (`expiresAtUtc`). The context response (`sessionExpiresAtUtc`) returned seven fractional digits without a zone suffix, although Swagger describes both fields as `string` with `date-time` format. The sanitized diagnostic confirmed the token and tenant echoes matched and the expiry difference was zero milliseconds when interpreted as UTC. The strict UTC decoder rejected the context before dispatching coverage reads.
 
-## Configuration and local verification
+The current sandbox returned explicit UTC during two live replays, including the browser run with strict parsing enabled. The timezone-free compatibility path is retired. AIS issuance expiry remains the upper bound.
 
-The default `mock` backend keeps the existing offline route, provider selection and [Web demo](../README.md#run-without-an-api-key-non-ai-offline-demo). Core mode uses the existing Web server with loopback requests, the existing conversation front door and a dedicated bilingual service-lookup turn. The signed WhatsApp demo stays on the offline mock. Scanner and Clinical retain their separate contracts.
+## Live service coverage resolution
 
-Run `node --experimental-strip-types --test tests/core-gateway.test.ts` for the mocked Web journey and wire tests. The tests inject a service-auth implementation and mock every outbound Core request. Run `node --experimental-strip-types --test --test-reporter=spec 'tests/*.test.ts'` for the complete regression suite.
+The 5 December 2026 synthetic replay observed the direct Core responses consumed by the Web app. OTP and context returned 200. The live context expiry ended in `Z`, and member verification succeeded with the null-tenant workaround disabled. The live OpenAPI 3.0.1 document defines typed 200 responses for staff login, OTP request and OTP verification. Service coverage still documents a member-token path, optional `query`, `category` and `providerCode` parameters, and nullable `matchedServices` with service code, label and policy facts. The contract does not specify a canonical result for a common alias.
 
-The following settings describe the later authorized synthetic session. Environment settings alone cannot enable today's real Core path. The ordinary bootstrap returns `CORE_AUTH_CONTRACT_REQUIRED` until a verified decoder or service-auth implementation is supplied.
+| Chat input | Core query | Core HTTP | Distinct service codes | Exact code or name | Browser outcome |
+| --- | --- | --- | --- | --- | --- |
+| `MRI` | `MRI` | 200 | 3 | 0 | 3 choices |
+| `CBC` | `CBC` | 200 | 4 | 0 | 4 choices for the same query sent by `Is CBC covered?` |
+| هل الرنين المغناطيسي مغطى؟ | الرنين المغناطيسي | 200 | 3 | 0 | 3 choices |
+| هل تحليل صورة الدم الكاملة مغطى؟ | تحليل صورة الدم الكاملة | 200 | 4 | 0 | 4 choices |
+| Is MRI covered? | `MRI` | 200 | 3 | 0 | 3 choices |
 
-| Setting | Purpose |
-| --- | --- |
-| `NODE_ENV=development`, `TPA_BACKEND=core`, `TPA_CORE_SYNTHETIC_DEV=true` | Select the synthetic-only Core composition. Set `ENABLE_DEMO_AUTH` to false or leave it unset. |
-| `TPA_CORE_ORIGIN` | Team-approved private IPv4 or loopback origin with no URL path. Plain HTTP is confined to the authorized synthetic environment. |
-| `TPA_CORE_STAFF_USERNAME`, `TPA_CORE_STAFF_PASSWORD` | Designated AiOrchestrator account through approved secret injection when a verified decoder is available. |
-| `TPA_CORE_LOCAL_SESSION_TOKEN` | Separate 32-byte CSPRNG token encoded as 43 unpadded base64url characters. |
-| `TPA_CORE_VERIFIED_CARD_NUMBER`, `TPA_CORE_TENANT_CODE` | Server-provisioned values for one designated synthetic member after the approved OTP flow, with `TPA_CORE_MEMBER_KEY` and `TPA_CORE_TENANT_KEY` as local aliases. |
-| `TPA_CORE_EXPIRES_AT` | Local grant expiry in UTC, within 15 minutes of startup. Each AIS issuance requests five minutes and reads are fenced by both expiries. |
+Core may legitimately return several distinct services. The gateway projects only validated `serviceName` and `serviceCode` for a list of up to six options in Core's order. A `SERVICE_CHOICES` response includes `choices.id`, `choices.expiresAt` in epoch milliseconds, `choices.services` and `choices.hasMore`. A Web click posts its one-based position as a string in `message` plus `choiceSetId`. Typed selections use `message` alone and support numbers, ordinal replies, and a unique matching displayed name or code. The list is held on the server for up to two minutes and bound to the verified session. Expiry, logout, selection, and a new topic invalidate the list.
 
-After authorization is enabled, send `Authorization: Bearer <local session token>` at the loopback boundary. The process binds the local token to the server-provisioned verified member. Client requests carry a message or a typed estimate and do not supply a card number, tenant, JWT or AIS token.
+Selection and benefit follow-ups re-read Core by exact service code. The gateway accepts a single case-insensitive code match and validates the selected coverage DTO. Duplicate exact codes stay unresolved. An empty search returns `SERVICE_NOT_FOUND`.
 
-| Local API | Behavior |
-| --- | --- |
-| `POST /v1/chat` | Accepts a message and optional `ar-EG` or `en` locale. For example, send “Is MRI covered?” or “هل صورة الدم الكاملة مغطاة؟”. A valid result establishes a short topic. A supported follow-up fetches fresh facts by service code. Unresolved or multiple matches return clarification. |
-| `GET /v1/member/context` | Returns the validated individual remaining amount. |
-| `POST /v1/member/coverage-estimate` | Accepts an explicit finite positive cost and a verified category, for example `{"benefitCategory":"Radiology","estimatedCost":1500}`. Node supplies `providerCode: null`. The response labels the result as category-level. |
-| `POST /v1/member-auth/logout` | Invalidates the local grant, cancels protected reads and asks Core to revoke any active AIS token. If remote revocation fails, the local grant stays revoked and the caller gets a safe error. A repeat logout with the original local token can retry cleanup until AIS expiry. |
+The recovered Chrome record used the authorized OTP form and recorded bilingual choices and successful selections. The earlier wire record showed explicit UTC and a matching member tenant. Those compatibility settings remain retired. Fresh read-only Swagger inspection confirmed typed 200 responses for staff login and both member OTP operations. The shared auth DTO still marks `tenantCode` nullable, so the application requires a non-null matching tenant specifically for members.
 
-Service-specific replies use Core's approved fields and deterministic wording. Private identifiers, tokens, internal pools and upstream free text stay out of inference and replies. Numeric pricing appears only when Core supplies a validated indicative network price. The estimator never derives a cost from chat.
+The resumed checkpoint independently passed fixture browser acceptance at 390×640, 768×900 and 1440×900. The fixture verifies the rendered interaction and is separate from authenticated live Core evidence. Automatic approval review rejected programmatic LAN startup because it would send credentials, OTPs, AIS tokens and coverage data over plaintext HTTP. The sandbox has no HTTPS endpoint. The final authenticated LAN replay and independent upstream revocation confirmation are pending.
 
-## Remaining acceptance gates
+## Manual live acceptance
 
-Independent verification reported preliminary rejection of gateway requests with missing or invalid JWTs and identified exposed shared development credentials. No credential values are recorded here. Core must replace the exposed credentials before authorized acceptance. The staff-login success schema and authenticated AIS acceptance are still pending. These observations do not establish authenticated member delegation or tenant isolation.
+### 1. Confirm the approved mapping and start the service
 
-- Obtain sanitized staff-login response metadata, including the exact JWT, role and expiry representation, and inject a tested decoder. Confirm the least-privilege AiOrchestrator account and credential storage.
-- With explicitly authorized synthetic accounts and credentials, recheck missing and invalid JWT rejection, static QR rejection, issuance only after OTP, role and tenant enforcement, same-tenant cross-member denial, cross-tenant denial, expiry and revocation. Node's mocked denial tests exercise the local grant and response fences.
-- Run the full synthetic Web journey for MRI and CBC in Arabic and English, an unknown or ambiguous query, a follow-up, and logout. Compare context balances before and after service lookup and category estimation. The Swagger read-only flags and mocked tests do not demonstrate absence of runtime side effects.
-- Before production, require approved HTTPS and workload credentials, revocation and rotation controls, redacted proxy and APM paths, disclosure sign-off and monitored rollback. Confirm error semantics, currency for category estimates and optional provider filters with Core and Product.
+Use the same Windows account as the focused verifier. Reuse the approved DPAPI handoff at `%LOCALAPPDATA%\TPACarePlus\member-a-subject.clixml`. If it is missing or Core has replaced the mapping, run `pwsh -NoProfile -File "$env:USERPROFILE\Downloads\Verify-TpaCoreGateway.ps1" -FocusMemberA` with the Core team's verifier. Leave the optional claim prompt blank and require `sessionRelease: confirmed` and `subjectIdMetadata.protectedExport: true`.
 
-## Proposed commit
+From the repository root, open an interactive PowerShell 7.5+ session on the authorized development LAN. Use the script's secure prompts for the designated card, registered mobile, expected tenant, approved origin and dedicated service credentials. `-AllowLanHttp` is for the approved isolated synthetic LAN. `-OperatorOtpPreview` enables the authorized local no-SMS flow. Keep transcription and recording off. The script injects configuration into the Node process environment and restores the shell environment when Node exits.
 
-`feat(core): integrate AIS sessions and service coverage chat`. Scope includes the scoped Core transport and authentication boundary, existing Web orchestration and deterministic rendering, mocked contract and regression tests, and integration documentation. Keep prior unrelated local edits, raw OpenAPI and credentials outside the commit.
+```powershell
+pwsh -NoProfile -File .\scripts\start-core-synthetic.ps1 -MemberAFromVerifier -AllowLanHttp -OperatorOtpPreview -Port 3101
+```
+
+Use `3102` if `3101` is occupied and use the selected port throughout. Open `/demo` on `127.0.0.1`. Enter the approved synthetic member details, submit the form and enter the six-digit preview from the short-lived Windows dialog. Keep screenshots and request exports off during authentication. The chat should open only after OTP verification.
+
+### 2. Exercise the verified chat
+
+1. Ask `Is MRI covered?`, `هل الرنين المغناطيسي مغطى؟`, `Is CBC covered?` and `هل تحليل صورة الدم الكاملة مغطى؟`. Expect 3 MRI and 4 CBC options with distinct names/codes from the sandbox catalog. Compare with Core if its catalog has changed. Resize to 390×640, 768×900 and 1440×900. Check the first option and prompt are visible and the transcript scrolls to later options without horizontal overflow.
+2. Select one by click, one by `الخيار رقم ٢` and one by typing a unique displayed name. After a selection, ask `وطب نسبة التحمل كام؟` and `هل لازم موافقة مسبقة؟`. Compare with the Core result for the chosen code. Ask the Core operator to confirm a fresh read by exact code for each selection and follow-up, with the expected tenant, explicit UTC expiry and intended tier. Use only sanitized results.
+3. Ask about a known unlisted service and expect `SERVICE_NOT_FOUND`. Ask `MRI or CBC` and expect `CLARIFICATION_NEEDED`. Open a new list, wait at least 121 seconds, and submit `option 1` while the member session is still valid. Expect `SERVICE_SELECTION_EXPIRED`. The Core operator should see no protected lookup for a stale choice. To repeat the cross-session regression live, use a second separately verified authorized session on the same server, submit the old list ID from the first session with the second session's bearer, and expect `SERVICE_SELECTION_EXPIRED` with zero lookups. The focused fixture suite covers this when a second live session is unavailable.
+
+### 3. Confirm logout and release
+
+1. Before logout, locate the local Authorization header from an authenticated `/v1/chat` request in the private browser Network panel. Keep it in memory. Clear the clipboard if used. If checking the separate estimator, compare the individual balance from `/v1/member/context` before and after `POST /v1/member/coverage-estimate` with a category and explicit cost. The operation should leave the balance unchanged.
+2. Click logout and verify the UI returns to identification and the local logout request succeeds. Immediately replay the local bearer against `GET /v1/member/context` and `POST /v1/chat`. Both must return 401 `VERIFICATION_REQUIRED`. Enter the same loopback port you selected during startup and the token portion of the local header. The snippet prints only status codes.
+
+   ```powershell
+   $port = Read-Host 'Loopback port selected at startup (3101 or 3102)'
+   if ($port -notin '3101', '3102') { throw 'Enter the selected loopback port.' }
+   $localBearer = Read-Host 'Local Web session token' -AsSecureString
+   try {
+       $requestHeaders = @{ Authorization = 'Bearer ' + [System.Net.NetworkCredential]::new('', $localBearer).Password }
+       $base = "http://127.0.0.1:$port"
+       (Invoke-WebRequest "$base/v1/member/context" -Headers $requestHeaders -SkipHttpErrorCheck).StatusCode
+       (Invoke-WebRequest "$base/v1/chat" -Method Post -Headers $requestHeaders -ContentType 'application/json' `
+           -Body '{"message":"Is MRI covered?"}' -SkipHttpErrorCheck).StatusCode
+   } finally {
+       $requestHeaders = $null
+       $localBearer.Dispose()
+   }
+   ```
+
+3. Have the Core operator confirm the matching synthetic AIS revoke response reported successful revocation and a subsequent authorized verifier check denied further protected reads with that revoked grant. Record timestamp, operation, and statuses only. If the app reports revocation unconfirmed, use its retry while available and check with Core before reusing the session. Close the browser Network panel and stop the startup script after cleanup.
+
+Keep production disabled pending verified Member JWT delegation with subject binding, authenticated TLS, scoped workload credentials, OTP abuse controls, and redaction of Core URLs and search telemetry.
+
+Run `node --experimental-strip-types --test tests/core-auth-response.test.ts tests/core-gateway.test.ts` for focused mocked checks and `npm test` for the full suite.

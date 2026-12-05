@@ -30,21 +30,62 @@ export type ServiceCoverage = Readonly<{
   categorySubLimitRemainingAmount: number | null;
   indicativeNetworkPriceEgp: number | null;
 }>;
+export type CatalogService = Readonly<Pick<ServiceCoverage, "serviceCode" | "serviceName">>;
+export type ServiceLookup =
+  | Readonly<{ kind: "match"; coverage: ServiceCoverage }>
+  | Readonly<{ kind: "ambiguous"; services: readonly CatalogService[] }>
+  | Readonly<{ kind: "unknown" }>;
 
 export interface CoreMemberBackend extends TpaBackend {
   getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext>;
   estimateCategoryCoverage(session: VerifiedSession, estimate: CategoryEstimateRequest, signal?: AbortSignal): Promise<CategoryEstimate>;
-  lookupServiceCoverage(session: VerifiedSession, query: string, signal?: AbortSignal): Promise<ServiceCoverage | null>;
+  lookupServiceCoverage(session: VerifiedSession, query: string, signal?: AbortSignal, exact?: "exact-code"): Promise<ServiceLookup>;
   revokeSession(sessionToken: string): Promise<void>;
 }
 
 export type CoreMemberGrant = Readonly<{ verifiedCardNumber: string; tenantCode: string; signal: AbortSignal }>;
+
+export type CoreOperation = "chat" | "context" | "coverage-estimate" | "logout" | "otp-request" | "otp-verify";
+export type CoreDiagnosticStep =
+  | "session-validation"
+  | "staff-login"
+  | "ais-issue"
+  | "context"
+  | "service-lookup"
+  | "category-estimate"
+  | "ais-revoke"
+  | "otp-request"
+  | "otp-verify"
+  | "otp-preview";
+
+export type CoreReadDiagnostic = Readonly<{
+  step: CoreDiagnosticStep;
+  upstreamStatus?: number | null;
+  elapsedMs?: number;
+  reason: string;
+}>;
+
+export type CoreReadEvent = Readonly<{ operation: CoreOperation; code: CoreReadCode }>;
+export type CoreDiagnosticEvent = Readonly<{
+  operation: CoreOperation;
+  step: CoreDiagnosticStep;
+  code: CoreReadCode;
+  upstreamStatus: number | null;
+  elapsedMs: number;
+  reason: string;
+}>;
 
 /** A trusted server-side boundary. Keep a stable grant per verified session and invalidate it on revocation. */
 export interface CoreMemberAuth {
   resolveSession(localToken: string): VerifiedSession | null;
   grantFor(session: VerifiedSession): CoreMemberGrant | null;
   revokeSession(localToken: string): VerifiedSession | null;
+  releaseSession?(localToken: string): void;
+}
+
+export interface CoreMemberOtp {
+  identify(input: unknown, signal: AbortSignal): Promise<{ challengeId: string }>;
+  verify(challengeId: string, input: unknown, signal: AbortSignal): Promise<{ sessionToken: string; sessionExpiresAt: string } | null>;
 }
 
 export interface CoreServiceAuth {
@@ -53,15 +94,37 @@ export interface CoreServiceAuth {
 }
 
 export type CoreReadCode = "VERIFICATION_REQUIRED" | "INVALID_ESTIMATE" | "UNSUPPORTED_SERVICE" |
-  "CORE_UNAVAILABLE" | "INVALID_CORE_RESPONSE" | "CORE_TIMEOUT" | "CORE_CANCELLED" | "CORE_AUTH_UNAVAILABLE";
+  "CORE_UNAVAILABLE" | "INVALID_CORE_RESPONSE" | "CORE_TIMEOUT" | "CORE_CANCELLED" | "CORE_AUTH_UNAVAILABLE" |
+  "INVALID_AUTH_REQUEST" | "CORE_AUTH_RATE_LIMITED";
 
 export class CoreReadError extends Error {
   declare readonly code: CoreReadCode;
+  declare readonly diagnostic?: CoreReadDiagnostic;
 
-  constructor(code: CoreReadCode) {
+  constructor(code: CoreReadCode, diagnostic?: CoreReadDiagnostic) {
     super(code);
     this.code = code;
+    if (diagnostic) {
+      Object.defineProperty(this, "diagnostic", {
+        value: Object.freeze({ ...diagnostic }),
+        enumerable: false
+      });
+    }
   }
+}
+
+export function coreDiagnosticEvent(
+  operation: CoreOperation, fallbackStep: CoreDiagnosticStep, error: unknown, startedAt: number, code: CoreReadCode
+): CoreDiagnosticEvent {
+  const diagnostic = error instanceof CoreReadError ? error.diagnostic : undefined;
+  return {
+    operation,
+    step: diagnostic?.step ?? fallbackStep,
+    code,
+    upstreamStatus: diagnostic?.upstreamStatus ?? null,
+    elapsedMs: diagnostic?.elapsedMs ?? Math.max(0, Math.round(performance.now() - startedAt)),
+    reason: diagnostic?.reason ?? (error instanceof CoreReadError ? code.toLowerCase() : "unexpected-error")
+  };
 }
 
 export function parseCategoryEstimate(value: unknown): CategoryEstimateRequest {

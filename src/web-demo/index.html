@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/demo/style.css">
   <script type="module" src="/demo/chat.js"></script>
 </head>
-<body>
+<body data-core-mode="{{core-mode}}">
   <header class="topbar">
     <div class="topbar-content">
       <div class="brand" lang="en" dir="ltr"><span class="brand-mark" aria-hidden="true">+</span> TPA AI Euro</div>
@@ -39,9 +39,13 @@
           <p id="status" role="status" aria-atomic="true"></p>
           <p id="error" role="alert" aria-atomic="true"></p>
           <form id="identify" method="post" autocomplete="off">
-            <label for="member">رقم العضوية التجريبي</label>
+            <label for="member" id="member-label">رقم العضوية التجريبي</label>
             <input id="member" dir="ltr" spellcheck="false" maxlength="10" placeholder="M-DEMO-001" required>
-            <p class="hint">اختار حساب من القائمة أو اكتب رقمه.</p>
+            <div id="mobile-field" hidden>
+              <label for="mobile">رقم الموبايل المسجّل للحساب التجريبي</label>
+              <input id="mobile" type="tel" dir="ltr" maxlength="16" autocomplete="off">
+            </div>
+            <p id="identify-hint" class="hint">اختار حساب من القائمة أو اكتب رقمه.</p>
             <button class="primary" disabled>متابعة للتحقق</button>
           </form>
           <form id="verify" method="post" autocomplete="off" hidden>

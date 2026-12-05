@@ -1,7 +1,11 @@
 import { createWebDemoServer } from "./bootstrap/web-demo.ts";
 
 const app = createWebDemoServer(process.env, undefined, {
-  report: ({ operation, code }) => console.error("Core synthetic development:", operation, code)
+  reportDiagnostic: ({ operation, step, code, upstreamStatus, elapsedMs, reason }) => {
+    console.error("Core synthetic development:", JSON.stringify({
+      operation, step, code, upstreamStatus, elapsedMs, reason
+    }));
+  }
 });
 const port = Number(process.env.PORT ?? "3000");
 app.listen(port, "127.0.0.1", () => {

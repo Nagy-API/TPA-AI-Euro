@@ -1,11 +1,15 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { chatTimeout, type CoverageAssistant } from "./coverage-assistant.ts";
 import { replyLocale, type ReplyLocale } from "./reply-locale.ts";
 import type { DemoMemberAuth } from "./demo-auth/member-auth.ts";
-import { CHAT_REQUEST_TIMEOUT_MS } from "./contracts.ts";
+import { CHAT_REQUEST_TIMEOUT_MS, type VerifiedSession } from "./contracts.ts";
 import { renderCategoryEstimate } from "./core-member-replies.ts";
-import { CoreReadError, parseCategoryEstimate, type CoreMemberBackend, type CoreReadCode } from "./ports/core-member.ts";
+import {
+  coreDiagnosticEvent, CoreReadError, parseCategoryEstimate, type CoreDiagnosticEvent, type CoreDiagnosticStep,
+  type CoreMemberBackend, type CoreMemberOtp, type CoreOperation, type CoreReadCode, type CoreReadEvent
+} from "./ports/core-member.ts";
 
 const MAX_BYTES = 2048;
 const CHAT_BROWSER_GRACE_MS = 5_000;
@@ -27,16 +31,18 @@ const DEMO_ASSETS = new Map<string, { type: string; body: Buffer }>(([
 
 type DemoDisplayMode = boolean | "hub" | "ollama-v05";
 
-function demoPage(mode: DemoDisplayMode, chatTimeoutMs: number) {
+function demoPage(mode: DemoDisplayMode, chatTimeoutMs: number, core: boolean) {
   const experimental = mode === "hub" || mode === "ollama-v05";
-  const label = experimental ? `Synthetic Data / ${mode === "hub" ? "Local AI Hub" : "Local Ollama"} / V0.5` :
+  const label = core ? "Core / Synthetic Accounts" : experimental ? `Synthetic Data / ${mode === "hub" ? "Local AI Hub" : "Local Ollama"} / V0.5` :
     mode ? "Synthetic Data / Local Ollama" : "Synthetic Data / Offline Simulation / Not Real AI";
-  const description = experimental ? "محادثة بموديل محلي وتغطية من بيانات وثائق تجريبية. استخدم بيانات وهمية فقط." : mode
+  const description = core ? "التحقق واستعلامات التغطية من بيئة Core التجريبية. استخدم الحساب التجريبي المصرّح به فقط." :
+    experimental ? "محادثة بموديل محلي وتغطية من بيانات وثائق تجريبية. استخدم بيانات وهمية فقط." : mode
     ? "اختيار الخدمة بموديل محلي. استخدم بيانات اختبار وهمية فقط."
     : "محاكاة بدون اتصال خارجي. استخدم بيانات اختبار وهمية فقط.";
   return {
     type: "text/html",
-    body: Buffer.from(DEMO_PAGE.replace("{{demo-mode-label}}", label)
+    body: Buffer.from((core ? DEMO_PAGE.replace(/<aside class="panel fixtures"[\s\S]*?<\/aside>/, "") : DEMO_PAGE)
+      .replace("{{core-mode}}", String(core)).replace("{{demo-mode-label}}", label)
       .replace("{{demo-mode-description}}", description)
       .replace("{{chat-timeout-ms}}", String(chatTimeoutMs + CHAT_BROWSER_GRACE_MS)))
   };
@@ -79,24 +85,43 @@ function isLocalRequest(req: IncomingMessage): boolean {
     LOOPBACK_HOST.test(req.headers.host ?? "");
 }
 
-type CoreOperation = "context" | "coverage-estimate" | "logout";
-export type CoreReadEvent = Readonly<{ operation: CoreOperation; code: CoreReadCode }>;
+export type { CoreDiagnosticEvent, CoreReadEvent };
 type CoreMemberRoutes = Readonly<{
   backend: CoreMemberBackend;
+  otp: CoreMemberOtp;
+  clearConversation?: (session: VerifiedSession) => void;
   report?: (event: CoreReadEvent) => void;
+  reportDiagnostic?: (event: CoreDiagnosticEvent) => void;
 }>;
+
+function defaultStep(operation: Exclude<CoreOperation, "chat">): CoreDiagnosticStep {
+  if (operation === "coverage-estimate") return "category-estimate";
+  if (operation === "logout") return "ais-revoke";
+  return operation;
+}
 
 function readCoreBearer(req: IncomingMessage): string | undefined {
   return /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
 }
 
 async function serveCoreMember(
-  req: IncomingMessage, res: ServerResponse, core: CoreMemberRoutes, operation: CoreOperation
+  req: IncomingMessage, res: ServerResponse, core: CoreMemberRoutes, operation: Exclude<CoreOperation, "chat">, challengeId?: string
 ): Promise<void> {
+  const startedAt = performance.now();
   const token = readCoreBearer(req);
   const controller = new AbortController();
   const timeout = setTimeout(() => {
     controller.abort();
+    try {
+      core.reportDiagnostic?.({
+        operation,
+        step: defaultStep(operation),
+        code: "CORE_TIMEOUT",
+        upstreamStatus: null,
+        elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        reason: "server-timeout"
+      });
+    } catch { /* Diagnostics must not affect the response. */ }
     if (!res.destroyed && !res.writableEnded) {
       res.setHeader("connection", "close");
       writeJson(res, 504, { error: "CORE_TIMEOUT" });
@@ -105,8 +130,23 @@ async function serveCoreMember(
   function onClose() { controller.abort(); }
   res.once("close", onClose);
   try {
+    if (operation === "otp-request" || operation === "otp-verify") {
+      const input = await readBody(req, false);
+      const signal = controller.signal;
+      if (signal.aborted) return;
+      if (operation === "otp-request") {
+        const body = await core.otp.identify(input, signal);
+        if (!signal.aborted && !res.destroyed) writeJson(res, 202, body);
+      } else {
+        const session = await core.otp.verify(challengeId ?? "", input, signal);
+        if (!signal.aborted && !res.destroyed) writeJson(res, session ? 200 : 401, session ?? { error: "VERIFICATION_FAILED" });
+      }
+      return;
+    }
     if (!token) throw new CoreReadError("VERIFICATION_REQUIRED");
     if (operation === "logout") {
+      const session = await core.backend.resolveSession(token);
+      if (session) core.clearConversation?.(session);
       await core.backend.revokeSession(token);
       if (!res.destroyed && !res.writableEnded) writeJson(res, 200, { sessionRevoked: true });
       return;
@@ -130,11 +170,28 @@ async function serveCoreMember(
     const tooLarge = error instanceof Error && error.message === "PAYLOAD_TOO_LARGE";
     if (tooLarge) res.setHeader("connection", "close");
     const invalidBody = tooLarge || error instanceof SyntaxError;
-    const code = error instanceof CoreReadError ? error.code : invalidBody ? "INVALID_ESTIMATE" : "CORE_UNAVAILABLE";
-    if (code === "CORE_UNAVAILABLE" || code === "CORE_AUTH_UNAVAILABLE" || code === "INVALID_CORE_RESPONSE" || code === "CORE_TIMEOUT") {
+    const invalidCode = operation === "otp-request" || operation === "otp-verify" ? "INVALID_AUTH_REQUEST" : "INVALID_ESTIMATE";
+    const code: CoreReadCode = error instanceof CoreReadError ? error.code : invalidBody ? invalidCode : "CORE_UNAVAILABLE";
+    const reportable = code === "CORE_UNAVAILABLE" || code === "CORE_AUTH_UNAVAILABLE" || code === "INVALID_CORE_RESPONSE" ||
+      code === "CORE_TIMEOUT" || code === "CORE_AUTH_RATE_LIMITED";
+    if (reportable) {
       try { core.report?.({ operation, code }); } catch { /* Diagnostics must not affect the response. */ }
     }
-    const status = code === "VERIFICATION_REQUIRED" ? 401 : code === "INVALID_ESTIMATE" ? 400 :
+    if (reportable || code === "VERIFICATION_REQUIRED" && error instanceof CoreReadError && error.diagnostic !== undefined) {
+      try {
+        core.reportDiagnostic?.(coreDiagnosticEvent(operation, defaultStep(operation), error, startedAt, code));
+      } catch { /* Diagnostics must not affect the response. */ }
+    }
+    if (operation === "otp-request" && code !== "INVALID_AUTH_REQUEST") {
+      if (code !== "CORE_CANCELLED") writeJson(res, 202, { challengeId: randomBytes(32).toString("base64url") });
+      return;
+    }
+    if (operation === "otp-verify" && code !== "INVALID_AUTH_REQUEST") {
+      if (code !== "CORE_CANCELLED") writeJson(res, 401, { error: "VERIFICATION_FAILED" });
+      return;
+    }
+    const status = code === "VERIFICATION_REQUIRED" ? 401 :
+      code === "INVALID_ESTIMATE" || code === "INVALID_AUTH_REQUEST" ? 400 :
       code === "CORE_TIMEOUT" ? 504 : code === "INVALID_CORE_RESPONSE" ? 502 : 503;
     writeJson(res, status, { error: code });
   } finally {
@@ -148,7 +205,7 @@ export function createDemoServer(
   assistant: CoverageAssistant | undefined, demoEnabled: boolean, memberAuth?: DemoMemberAuth,
   displayMode: DemoDisplayMode = false, chatTimeoutMs = CHAT_REQUEST_TIMEOUT_MS, core?: CoreMemberRoutes
 ) {
-  const page = demoPage(displayMode, chatTimeoutMs);
+  const page = demoPage(displayMode, chatTimeoutMs, Boolean(core));
   return createServer(async (req, res) => {
     if (req.url === "/health" && req.method === "GET") {
       writeJson(res, 200, { status: "ok", mode: core ? "core-synthetic-dev" : "demo", productionReady: false });
@@ -161,8 +218,10 @@ export function createDemoServer(
     const coreOperation = core && (
       req.method === "GET" && req.url === CORE_CONTEXT_PATH ? "context" :
       req.method === "POST" && req.url === CORE_ESTIMATE_PATH ? "coverage-estimate" :
-      req.method === "POST" && logout ? "logout" : undefined);
-    const asset = req.method === "GET" && memberAuth
+      req.method === "POST" && logout ? "logout" :
+      req.method === "POST" && identify ? "otp-request" :
+      req.method === "POST" && verify ? "otp-verify" : undefined);
+    const asset = req.method === "GET" && (memberAuth || core)
       ? req.url === "/demo" ? page : DEMO_ASSETS.get(req.url ?? "")
       : undefined;
     const api = req.method === "POST" && (chat || (memberAuth && (identify || verify || logout)));
@@ -184,7 +243,7 @@ export function createDemoServer(
       return;
     }
     if (core && coreOperation) {
-      await serveCoreMember(req, res, core, coreOperation);
+      await serveCoreMember(req, res, core, coreOperation, verify?.[1]);
       return;
     }
     if (!assistant) {
@@ -226,7 +285,10 @@ export function createDemoServer(
         writeJson(res, session ? 200 : 401, session ?? { error: "VERIFICATION_FAILED" });
         return;
       }
-      if (core && Object.keys(json).some((key) => key !== "message" && key !== "locale")) {
+      const choiceSetId = json.choiceSetId;
+      if (core && (Object.keys(json).some((key) => key !== "message" && key !== "locale" && key !== "choiceSetId") ||
+          choiceSetId !== undefined && (typeof choiceSetId !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(choiceSetId) ||
+            typeof json.message !== "string" || !/^[1-6]$/.test(json.message)))) {
         writeJson(res, 400, { error: "INVALID_CHAT_REQUEST" });
         return;
       }
@@ -236,9 +298,10 @@ export function createDemoServer(
         return;
       }
       timeoutLocale = replyLocale(json.message, locale);
-      const reply = await assistant.answer(token, json.message, controller?.signal, requestDeadline, locale);
+      const reply = await assistant.answer(token, json.message, controller?.signal, requestDeadline, locale,
+        core && typeof choiceSetId === "string" ? choiceSetId : undefined);
       if (controller?.signal.aborted || res.destroyed) return;
-      writeJson(res, reply.status, { code: reply.code, answer: reply.answer });
+      writeJson(res, reply.status, { code: reply.code, answer: reply.answer, choices: reply.choices });
     } catch {
       if (!res.destroyed && !res.writableEnded) writeJson(res, 400, { error: "INVALID_JSON_OR_TOO_LARGE" });
     } finally {

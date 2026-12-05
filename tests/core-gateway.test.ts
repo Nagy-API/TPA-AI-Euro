@@ -5,12 +5,25 @@ import { createWebDemoServer } from "../src/bootstrap/web-demo.ts";
 import { CoreGatewayAdapter } from "../src/infrastructure/core-gateway.ts";
 import { CoreStaffLogin } from "../src/infrastructure/core-staff-login.ts";
 import { SyntheticCoreMemberAuth } from "../src/infrastructure/synthetic-core-member-auth.ts";
+import { CoreReadError } from "../src/ports/core-member.ts";
+import { CoreCoverageConversation } from "../src/core-coverage-conversation.ts";
 
 const localToken = "a".repeat(43);
 const memberToken = "AIS-synthetic-gold";
 const verifiedCardNumber = "synthetic-card-a";
 const tenantCode = "synthetic-tenant";
-const aisExpires = new Date(Date.now() + 240_000).toISOString();
+const mobileNumber = "01000000000";
+function authResponse(role: "Member" | "AiOrchestrator" = "AiOrchestrator", tenant: string | null = null) {
+  return { accessToken: role === "Member" ? "synthetic.member.jwt" : jwt, tokenType: "Bearer", role,
+    expiresAtUtc: new Date(Date.now() + 60_000).toISOString(), subjectId: "synthetic-subject", displayName: null,
+    tenantCode: tenant, memberMaskedToken: null };
+}
+function otpResponse(cardNumber: string) {
+  return { cardNumber, maskedMobile: "01*******00", expiresAtUtc: new Date(Date.now() + 60_000).toISOString(),
+    message: "synthetic fixture", devOtpPreview: "123456" };
+}
+const aisExpires = new Date(Date.now() + 240_000).toISOString().replace(/Z$/, "4567Z");
+const timezoneFreeContextExpiry = aisExpires.slice(0, -1);
 const ais = { memberToken, tenantCode, expiresAtUtc: aisExpires };
 const serviceAuth = { accessToken: async () => jwt, invalidate: () => {} };
 const jwt = "synthetic.member.jwt";
@@ -62,7 +75,9 @@ function fixture(transport: typeof fetch, timeoutMs = 1000, issue = ais) {
     localToken, verifiedCardNumber, tenantCode, memberKey: "synthetic-gold", tenantKey: "synthetic-tenant",
     expiresAt: now + 10_000
   }, () => now);
-  const adapter = new CoreGatewayAdapter({ origin: coreOrigin, auth, serviceAuth, transport: gatewayTransport(transport, issue), timeoutMs });
+  const adapter = new CoreGatewayAdapter({
+    origin: coreOrigin, auth, serviceAuth, transport: gatewayTransport(transport, issue), timeoutMs
+  });
   return { auth, adapter, expire: () => { now += 10_000; } };
 }
 
@@ -84,12 +99,13 @@ test("Core context and category estimate use the bound grant and disclose only a
   });
   assert.deepEqual(requests.map(({ method, url, redirect }) => [method, new URL(url).pathname, redirect]), [
     ["GET", "/api/AiGateway/" + memberToken + "/context", "error"],
+    ["GET", "/api/AiGateway/" + memberToken + "/context", "error"],
     ["POST", "/api/AiGateway/" + memberToken + "/check-coverage", "error"]
   ]);
   assert.ok(requests.every((request) => request.headers.get("authorization") === "Bearer " + jwt));
-  assert.deepEqual(await requests[1].json(), { ...estimate, providerCode: null });
+  assert.deepEqual(await requests[2].json(), { ...estimate, providerCode: null });
   await assert.rejects(adapter.getCoverage(session, "MRI"), { code: "UNSUPPORTED_SERVICE" });
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
 });
 
 test("a missing, invalid, expired or forged member or tenant session cannot dispatch", async () => {
@@ -157,11 +173,13 @@ test("Core rejects malformed context and coverage without leaking upstream conte
     { ...coverage, subLimitRemainingBefore: undefined }, { ...coverage, insurerShareAmount: -12 },
     { ...coverage, isReadOnlySimulation: false }, { ...coverage, estimatedCost: 1400 }, null];
   for (const malformed of [...badContexts, ...badEstimates]) {
-    const { adapter } = fixture(async () => Response.json(malformed));
+    const testingContext = badContexts.some((candidate) => candidate === malformed);
+    const { adapter } = fixture(async (input) => Response.json(
+      !testingContext && String(input).endsWith("/context") ? context : malformed
+    ));
     const session = await adapter.resolveSession(localToken);
     assert.ok(session);
-    const read = badContexts.some((candidate) => candidate === malformed)
-      ? adapter.getMemberContext(session) : adapter.estimateCategoryCoverage(session, estimate);
+    const read = testingContext ? adapter.getMemberContext(session) : adapter.estimateCategoryCoverage(session, estimate);
     await assert.rejects(read, { code: "INVALID_CORE_RESPONSE", message: "INVALID_CORE_RESPONSE" });
   }
 });
@@ -220,22 +238,52 @@ test("Core rejects an overdue response even before the timeout callback runs", a
 function env(): NodeJS.ProcessEnv {
   return {
     NODE_ENV: "development", TPA_BACKEND: "core", TPA_CORE_SYNTHETIC_DEV: "true",
-    TPA_CORE_ORIGIN: coreOrigin, TPA_CORE_LOCAL_SESSION_TOKEN: localToken,
-    TPA_CORE_VERIFIED_CARD_NUMBER: verifiedCardNumber, TPA_CORE_TENANT_CODE: tenantCode, TPA_CORE_MEMBER_KEY: "synthetic-gold",
-    TPA_CORE_TENANT_KEY: "synthetic-tenant", TPA_CORE_EXPIRES_AT: new Date(Date.now() + 60_000).toISOString()
+    TPA_CORE_ORIGIN: coreOrigin, TPA_CORE_SYNTHETIC_MEMBERS: JSON.stringify([
+      { cardNumber: verifiedCardNumber, mobileNumber, tenantCode, subjectId: "synthetic-subject" }
+    ]),
+    TPA_CORE_STAFF_USERNAME: "synthetic-service-account", TPA_CORE_STAFF_PASSWORD: "synthetic-password"
   };
 }
 
-async function web(t: TestContext, transport: typeof fetch, report?: (event: unknown) => void, observe?: (path: string) => void) {
-  const server = createWebDemoServer(env(), () => { throw new Error("provider must never run"); },
-    { transport: gatewayTransport(transport, ais, observe), serviceAuth, report });
+async function authPost(base: string, path: string, input: unknown) {
+  return fetch(base + "/v1/member-auth/" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input)
+  });
+}
+
+async function verifyThroughWeb(base: string, cardNumber: string, mobile: string): Promise<string> {
+  const requested = await authPost(base, "challenges", { cardNumber, mobileNumber: mobile });
+  assert.equal(requested.status, 202);
+  const challenge = await requested.json();
+  assert.deepEqual(Object.keys(challenge), ["challengeId"]);
+  const verified = await authPost(base, "challenges/" + challenge.challengeId + "/verify", { oneTimeCode: "123456" });
+  assert.equal(verified.status, 200);
+  const session = await verified.json();
+  assert.deepEqual(Object.keys(session).sort(), ["sessionExpiresAt", "sessionToken"]);
+  assert.match(session.sessionToken, /^[A-Za-z0-9_-]{43}$/);
+  return session.sessionToken;
+}
+
+async function web(
+  t: TestContext, transport: typeof fetch, report?: (event: unknown) => void, observe?: (path: string) => void,
+  envOverrides?: NodeJS.ProcessEnv, memberTenant: string | null = tenantCode, reportDiagnostic?: (event: unknown) => void
+) {
+  const gateway = gatewayTransport(transport, ais, observe);
+  const server = createWebDemoServer({ ...env(), ...envOverrides }, () => { throw new Error("provider must never run"); },
+    { transport: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+      if (path.endsWith("/verify-otp")) return Response.json(authResponse("Member", memberTenant));
+      return gateway(input, init);
+    }, serviceAuth, report, reportDiagnostic });
   server.listen(0, "127.0.0.1");
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
   await once(server, "listening");
   const address = server.address();
   assert.ok(address && typeof address === "object");
   const base = "http://127.0.0.1:" + address.port;
-  const headers = { authorization: "Bearer " + localToken, "content-type": "application/json" };
+  const sessionToken = await verifyThroughWeb(base, verifiedCardNumber, mobileNumber);
+  const headers = { authorization: "Bearer " + sessionToken, "content-type": "application/json" };
   return { base, headers };
 }
 
@@ -244,7 +292,8 @@ test("the Web entry point serves Core facts deterministically without calling in
     Response.json(String(input).endsWith("/context") ? context : coverage));
   const member = await fetch(base + "/v1/member/context", { headers });
   assert.equal(member.status, 200);
-  assert.deepEqual(await member.json(), { individualRemainingAmount: 35500 });
+  const balanceBeforeEstimate = await member.json();
+  assert.deepEqual(balanceBeforeEstimate, { individualRemainingAmount: 35500 });
   const result = await fetch(base + "/v1/member/coverage-estimate", {
     method: "POST", headers, body: JSON.stringify(estimate)
   });
@@ -254,6 +303,9 @@ test("the Web entry point serves Core facts deterministically without calling in
     code: "CATEGORY_COVERAGE_ESTIMATE",
     answer: "Radiology category estimate for the supplied cost of 1,500. Eligible: yes. Covered at category level: yes. Prior approval required: yes. Copay: 10%. Member share: 150. Insurer share: 1,350. Individual balance before estimate: 35,500. Service-specific coverage remains unconfirmed."
   });
+  const afterEstimate = await fetch(base + "/v1/member/context", { headers });
+  assert.equal(afterEstimate.status, 200);
+  assert.deepEqual(await afterEstimate.json(), balanceBeforeEstimate);
   const logout = await fetch(base + "/v1/member-auth/logout", { method: "POST", headers });
   assert.equal(logout.status, 200);
   assert.equal((await fetch(base + "/v1/member/context", { headers })).status, 401);
@@ -310,7 +362,8 @@ test("Web cancellation reaches the pending Core transport", { timeout: 3000 }, a
 });
 
 test("rendering preserves tiny positive amounts and a zero sublimit", async (t) => {
-  const { base, headers } = await web(t, async () => Response.json({ ...coverage, estimatedCost: 1e-22, subLimitRemainingBefore: 0 }));
+  const { base, headers } = await web(t, async (input) => Response.json(String(input).endsWith("/context") ? context :
+    { ...coverage, estimatedCost: 1e-22, subLimitRemainingBefore: 0 }));
   const response = await fetch(base + "/v1/member/coverage-estimate", {
     method: "POST", headers, body: JSON.stringify({ ...estimate, estimatedCost: 1e-22 })
   });
@@ -322,23 +375,155 @@ test("rendering preserves tiny positive amounts and a zero sublimit", async (t) 
 
 test("Core Web mode requires a synthetic development grant and a private origin", () => {
   for (const overrides of [{ NODE_ENV: "production" }, { TPA_CORE_SYNTHETIC_DEV: undefined },
-    { TPA_CORE_VERIFIED_CARD_NUMBER: undefined }, { TPA_CORE_ORIGIN: "https://example.com" }, { ENABLE_DEMO_AUTH: "true" },
-    { TPA_CORE_EXPIRES_AT: new Date(0).toISOString() }, { TPA_CORE_VERIFIED_CARD_NUMBER: localToken }]) {
+    { TPA_CORE_SYNTHETIC_MEMBERS: undefined }, { TPA_CORE_ORIGIN: "https://example.com" }, { ENABLE_DEMO_AUTH: "true" },
+    { TPA_CORE_SYNTHETIC_MEMBERS: "[]" }, { TPA_CORE_ORIGIN: "http://192.0.2.1" }]) {
     assert.throws(() => createWebDemoServer({ ...env(), ...overrides }, undefined, { serviceAuth }), /CORE_(MODE|CONFIG)_REJECTED/);
   }
 });
 
-test("the ordinary Core entry point stays disabled without the verified staff-login contract", () => {
-  assert.throws(() => createWebDemoServer(env()), /CORE_AUTH_CONTRACT_REQUIRED/);
+test("ordinary Core startup fails closed without dedicated staff credentials", () => {
+  assert.throws(() => createWebDemoServer({ ...env(), TPA_CORE_STAFF_PASSWORD: undefined }), /CORE_CONFIG_REJECTED/);
 });
 
-test("staff login delegates the undocumented wire response and caches only a valid AiOrchestrator credential", async () => {
-  const payload = ["opaque test fixture"];
+test("a Core OTP request failure returns the same public challenge as an unknown account", async (t) => {
+  const events: unknown[] = [];
+  const server = createWebDemoServer(env(), undefined, {
+    serviceAuth, report: (event) => events.push(event), transport: async () => new Response(null, { status: 503 })
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/v1/member-auth/challenges`;
+  const request = (cardNumber: string) => fetch(url, {
+    method: "POST", body: JSON.stringify({ cardNumber, mobileNumber })
+  });
+  for (const cardNumber of [verifiedCardNumber, "unknown-synthetic-card"]) {
+    const response = await request(cardNumber);
+    assert.equal(response.status, 202);
+    const result = await response.json();
+    assert.deepEqual(Object.keys(result), ["challengeId"]);
+    assert.match(result.challengeId, /^[A-Za-z0-9_-]{43}$/);
+  }
+  assert.equal((await request("invalid card")).status, 400);
+  assert.deepEqual(events, [{ operation: "otp-request", code: "CORE_AUTH_UNAVAILABLE" }]);
+});
+
+test("Core OTP verification failures use the same response as a decoy challenge", async (t) => {
+  const events: unknown[] = [];
+  const server = createWebDemoServer(env(), undefined, {
+    serviceAuth, report: (event) => events.push(event),
+    transport: async (input) => String(input).endsWith("/request-otp")
+      ? Response.json(otpResponse(verifiedCardNumber)) : new Response(null, { status: 503 })
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  for (const cardNumber of [verifiedCardNumber, "unknown-synthetic-card"]) {
+    const challenge = await (await authPost(base, "challenges", { cardNumber, mobileNumber })).json();
+    const reply = await authPost(base, "challenges/" + challenge.challengeId + "/verify", { oneTimeCode: "123456" });
+    assert.equal(reply.status, 401);
+    assert.deepEqual(await reply.json(), { error: "VERIFICATION_FAILED" });
+  }
+  assert.deepEqual(events, [{ operation: "otp-verify", code: "CORE_AUTH_UNAVAILABLE" }]);
+});
+
+test("ordinary Web composition gates AIS on OTP and isolates concurrent member sessions", async (t) => {
+  const other = { cardNumber: "synthetic-card-b", mobileNumber: "01000000001", tenantCode: "synthetic-tenant-b", subjectId: "2" };
+  const primary = { cardNumber: verifiedCardNumber, mobileNumber, tenantCode, subjectId: "1" };
+  const peer = { cardNumber: "synthetic-card-c", mobileNumber: "01000000002", tenantCode, subjectId: "3" };
+  const accounts = [primary, other, peer];
+  const calls: string[] = [];
+  let staffLogins = 0;
+  let deliveredPreviews = 0;
+  const server = createWebDemoServer({
+    ...env(), TPA_CORE_SYNTHETIC_MEMBERS: JSON.stringify(accounts), TPA_CORE_OPERATOR_OTP_PREVIEW: "true"
+  }, undefined, {
+    deliverOperatorOtp: () => { deliveredPreviews++; },
+    transport: async (input, init) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      calls.push(path);
+      if (path.endsWith("/staff-login")) {
+        assert.deepEqual(await request.json(), { username: "synthetic-service-account", password: "synthetic-password" });
+        staffLogins++;
+        return Response.json(authResponse());
+      }
+      if (path.includes("/member/")) {
+        assert.equal(request.headers.has("authorization"), false);
+        const body = await request.json();
+        const account = accounts.find((item) => item.cardNumber === body.cardNumber);
+        assert.ok(account);
+        if (path.endsWith("/request-otp")) {
+          assert.equal(body.mobileNumber, account.mobileNumber);
+          return Response.json(otpResponse(account.cardNumber));
+        }
+        if (body.otpCode !== "123456") return new Response(null, { status: 401 });
+        return Response.json({ ...authResponse("Member", account.tenantCode), subjectId: account.subjectId });
+      }
+      assert.equal(request.headers.get("authorization"), "Bearer " + jwt);
+      if (path.endsWith("/session")) {
+        const body = await request.json();
+        const account = accounts.find((item) => item.cardNumber === body.verifiedCardNumber);
+        assert.ok(account);
+        return Response.json({ memberToken: "AIS-" + account.cardNumber, tenantCode: account.tenantCode, expiresAtUtc: aisExpires });
+      }
+      if (path.endsWith("/revoke")) {
+        const body = await request.json();
+        assert.equal(body.memberToken, "AIS-" + primary.cardNumber);
+        return Response.json({ memberToken: body.memberToken, isRevoked: true, revokedAtUtc: new Date().toISOString() });
+      }
+      const account = accounts.find((item) => path === "/api/AiGateway/AIS-" + item.cardNumber + "/context");
+      assert.ok(account);
+      return Response.json({
+        memberToken: "AIS-" + account.cardNumber, tenantCode: account.tenantCode, sessionExpiresAtUtc: aisExpires,
+        individualRemainingAmount: account === primary ? 120 : account === other ? 340 : 560
+      });
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = "http://127.0.0.1:" + address.port;
+  const html = await (await fetch(base + "/demo")).text();
+  assert.match(html, /data-core-mode="true"/);
+  assert.doesNotMatch(html, /M-DEMO-002|synthetic-card-a|synthetic-password/);
+  const deny = await fetch(base + "/v1/member/context");
+  assert.equal(deny.status, 401);
+  const fakeChallenge = await authPost(base, "challenges", { cardNumber: primary.cardNumber, mobileNumber: other.mobileNumber });
+  assert.equal(fakeChallenge.status, 202);
+  assert.equal((await authPost(base, "challenges/" + (await fakeChallenge.json()).challengeId + "/verify", {
+    oneTimeCode: "123456"
+  })).status, 401);
+  assert.equal(calls.length, 0);
+  assert.equal(deliveredPreviews, 0);
+  const [tokenA, tokenB, tokenC] = await Promise.all(accounts.map((item) => verifyThroughWeb(base, item.cardNumber, item.mobileNumber)));
+  assert.equal(new Set([tokenA, tokenB, tokenC]).size, 3);
+  assert.equal(deliveredPreviews, 3);
+  assert.equal(calls.some((path) => path.includes("AiGateway") || path.endsWith("/staff-login")), false);
+  const headers = (token: string) => ({ authorization: "Bearer " + token });
+  const read = (token: string) => fetch(base + "/v1/member/context", { headers: headers(token) });
+  const [a, b, c] = await Promise.all([read(tokenA), read(tokenB), read(tokenC)]);
+  assert.deepEqual(await a.json(), { individualRemainingAmount: 120 });
+  assert.deepEqual(await b.json(), { individualRemainingAmount: 340 });
+  assert.deepEqual(await c.json(), { individualRemainingAmount: 560 });
+  assert.equal(staffLogins, 1);
+  assert.equal((await fetch(base + "/v1/member-auth/logout", { method: "POST", headers: headers(tokenA) })).status, 200);
+  assert.equal((await read(tokenA)).status, 401);
+  assert.deepEqual(await (await read(tokenB)).json(), { individualRemainingAmount: 340 });
+  assert.deepEqual(await (await read(tokenC)).json(), { individualRemainingAmount: 560 });
+});
+
+test("staff login decodes the Core response and caches only a valid AiOrchestrator credential", async () => {
+  const payload = authResponse();
   let logins = 0;
-  const login = new CoreStaffLogin(coreOrigin, "synthetic-service-account", "synthetic-password", (value) => {
-    assert.deepEqual(value, payload);
-    return { token: jwt, role: "AiOrchestrator", expiresAt: Date.now() + 60_000 };
-  }, async (input, init) => {
+  const login = new CoreStaffLogin(coreOrigin, "synthetic-service-account", "synthetic-password", async (input, init) => {
     const request = new Request(input, init);
     assert.equal(new URL(request.url).pathname, "/api/Auth/staff-login");
     assert.equal(request.method, "POST");
@@ -358,17 +543,16 @@ test("staff login delegates the undocumented wire response and caches only a val
 });
 
 test("staff login rejects administrative, expired and invalid credentials with a redacted error", async () => {
-  const valid = { token: jwt, role: "AiOrchestrator", expiresAt: Date.now() + 60_000 };
+  const valid = authResponse();
   const { signal } = new AbortController();
   for (const invalid of [
-    { ...valid, role: "TpaAdmin" }, { ...valid, expiresAt: 0 }, { ...valid, token: "private invalid credential" }
+    { ...valid, role: "TpaAdmin" }, { ...valid, expiresAtUtc: new Date(0).toISOString() }, { ...valid, accessToken: "private invalid credential" }
   ]) {
     const login = new CoreStaffLogin(coreOrigin, "synthetic-service-account", "synthetic-password",
-      () => invalid, async () => Response.json(null));
+      async () => Response.json(invalid));
     await assert.rejects(login.accessToken(signal), { code: "CORE_AUTH_UNAVAILABLE", message: "CORE_AUTH_UNAVAILABLE" });
   }
   const rejected = new CoreStaffLogin(coreOrigin, "synthetic-service-account", "synthetic-password",
-    () => assert.fail("no decoder for a denied login"),
     async () => new Response("private upstream credentials", { status: 401 }));
   await assert.rejects(rejected.accessToken(signal), { code: "CORE_AUTH_UNAVAILABLE", message: "CORE_AUTH_UNAVAILABLE" });
 });
@@ -379,7 +563,7 @@ test("authorization failure in service login blocks AIS issuance", async () => {
     expiresAt: Date.now() + 60_000
   });
   const login = new CoreStaffLogin(coreOrigin, "synthetic-service-account", "synthetic-password",
-    () => assert.fail("no decoder for a denied login"), async () => new Response(null, { status: 401 }));
+    async () => new Response(null, { status: 401 }));
   let attempts = 0;
   const adapter = new CoreGatewayAdapter({
     origin: coreOrigin, auth, serviceAuth: login, transport: async () => {
@@ -425,14 +609,14 @@ test("logout revokes the AIS token when issuance was already in flight", async (
   assert.deepEqual(calls, ["/api/AiGateway/session", "/api/AiGateway/session/revoke"]);
 });
 
-test("failed remote revocation leaves local access closed and can be retried", async () => {
+test("remote authorization failure during revocation is retryable, unlike an unknown local session", async () => {
   const auth = new SyntheticCoreMemberAuth({
     localToken, verifiedCardNumber, tenantCode, memberKey: "synthetic-a", tenantKey: tenantCode,
     expiresAt: Date.now() + 60_000
   });
   let revocations = 0;
   const transport: typeof fetch = async (input, init) => {
-    if (String(input).endsWith("/session/revoke") && ++revocations === 1) return new Response(null, { status: 503 });
+    if (String(input).endsWith("/session/revoke") && ++revocations === 1) return new Response(null, { status: 401 });
     return gatewayTransport(async () => Response.json(context))(input, init);
   };
   const adapter = new CoreGatewayAdapter({ origin: coreOrigin, auth, serviceAuth, transport });
@@ -442,7 +626,32 @@ test("failed remote revocation leaves local access closed and can be retried", a
   await assert.rejects(adapter.revokeSession(localToken), { code: "CORE_UNAVAILABLE" });
   assert.equal(await adapter.resolveSession(localToken), null);
   await Promise.all([adapter.revokeSession(localToken), adapter.revokeSession(localToken)]);
+  await assert.rejects(adapter.revokeSession("z".repeat(43)), { code: "VERIFICATION_REQUIRED" });
   assert.equal(revocations, 2);
+});
+
+test("a lost AIS issuance response prevents reissue and leaves upstream logout unconfirmed", async () => {
+  const auth = new SyntheticCoreMemberAuth({
+    localToken, verifiedCardNumber, tenantCode, memberKey: "synthetic-a", tenantKey: tenantCode,
+    expiresAt: Date.now() + 60_000
+  });
+  const calls: string[] = [];
+  const adapter = new CoreGatewayAdapter({
+    origin: coreOrigin, auth, serviceAuth, transport: async (input) => {
+      const path = new URL(String(input)).pathname;
+      calls.push(path);
+      throw new TypeError("Synthetic issuance response lost after dispatch");
+    }
+  });
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  await assert.rejects(adapter.getMemberContext(session), { code: "CORE_UNAVAILABLE" });
+  await assert.rejects(adapter.getMemberContext(session), { code: "CORE_UNAVAILABLE" });
+  const logout = () => assert.rejects(adapter.revokeSession(localToken), { code: "CORE_UNAVAILABLE" });
+  await Promise.all([logout(), logout()]);
+  await logout();
+  assert.equal(await adapter.resolveSession(localToken), null);
+  assert.deepEqual(calls, ["/api/AiGateway/session"]);
 });
 
 test("AIS expiry during service authentication prevents dispatch", async (t) => {
@@ -524,17 +733,82 @@ test("AIS rejects static tokens, wrong tenant, expired responses and invalid exp
   }
 });
 
-test("an expired AIS grant does not renew behind the same local session", async (t) => {
+test("logout revokes a newly issued AIS token rejected for a tenant mismatch", async () => {
+  const auth = new SyntheticCoreMemberAuth({
+    localToken, verifiedCardNumber, tenantCode, memberKey: "synthetic-a", tenantKey: tenantCode,
+    expiresAt: Date.now() + 60_000
+  });
+  const paths: string[] = [];
+  const transport = gatewayTransport(async () => assert.fail("must not read member facts"),
+    { ...ais, tenantCode: "another-tenant" }, (path) => paths.push(path));
+  const adapter = new CoreGatewayAdapter({ origin: coreOrigin, auth, serviceAuth, transport });
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  await assert.rejects(adapter.getMemberContext(session), { code: "INVALID_CORE_RESPONSE" });
+  await assert.rejects(adapter.estimateCategoryCoverage(session, estimate), { code: "INVALID_CORE_RESPONSE" });
+  await adapter.revokeSession(localToken);
+  assert.equal(await adapter.resolveSession(localToken), null);
+  assert.deepEqual(paths, ["/api/AiGateway/session", "/api/AiGateway/session/revoke"]);
+});
+
+test("logout revokes a rejected AIS token when its expiry cannot be trusted", async () => {
+  for (const expiresAtUtc of ["tomorrow", new Date(Date.now() + 31 * 60_000).toISOString()]) {
+    const auth = new SyntheticCoreMemberAuth({
+      localToken, verifiedCardNumber, tenantCode, memberKey: "synthetic-a", tenantKey: tenantCode,
+      expiresAt: Date.now() + 60_000
+    });
+    const paths: string[] = [];
+    const transport = gatewayTransport(async () => assert.fail("must not read member facts"),
+      { ...ais, expiresAtUtc }, (path) => paths.push(path));
+    const adapter = new CoreGatewayAdapter({ origin: coreOrigin, auth, serviceAuth, transport });
+    const session = await adapter.resolveSession(localToken);
+    assert.ok(session);
+    await assert.rejects(adapter.getMemberContext(session), { code: "INVALID_CORE_RESPONSE" });
+    await assert.rejects(adapter.estimateCategoryCoverage(session, estimate), { code: "INVALID_CORE_RESPONSE" });
+    await adapter.revokeSession(localToken);
+    assert.equal(await adapter.resolveSession(localToken), null);
+    assert.deepEqual(paths, ["/api/AiGateway/session", "/api/AiGateway/session/revoke"]);
+  }
+});
+
+test("explicit UTC context cannot extend the issued AIS grant", async (t) => {
   const now = Date.now();
   let offset = 0;
   t.mock.method(Date, "now", () => now + offset);
-  const issued = { ...ais, expiresAtUtc: new Date(now + 1000).toISOString() };
-  const { adapter } = fixture(async () => Response.json({ ...context, sessionExpiresAtUtc: issued.expiresAtUtc }), 1000, issued);
+  const issueExpiry = new Date(now + 1000).toISOString().replace(/Z$/, "4567Z");
+  const issued = { ...ais, expiresAtUtc: issueExpiry };
+  const { adapter } = fixture(async () => Response.json({ ...context, sessionExpiresAtUtc: issueExpiry }), 1000, issued);
   const session = await adapter.resolveSession(localToken);
   assert.ok(session);
   await adapter.getMemberContext(session);
   offset = 1000;
   assert.equal(await adapter.resolveSession(localToken), null);
+  await assert.rejects(adapter.getMemberContext(session), { code: "VERIFICATION_REQUIRED" });
+});
+
+test("a shorter Core context expiry bounds dispatch and release of protected facts", async (t) => {
+  const now = Date.now();
+  let offset = 0;
+  let expiryOnResponse = 1400;
+  let dispatches = 0;
+  t.mock.method(Date, "now", () => now + offset);
+  const issued = { ...ais, expiresAtUtc: new Date(now + 2000).toISOString() };
+  const { adapter } = fixture(async (input) => {
+    if (new URL(String(input)).pathname.endsWith("/context")) {
+      offset = expiryOnResponse;
+      return Response.json({ ...context, sessionExpiresAtUtc: new Date(now + 1500).toISOString() });
+    }
+    dispatches++;
+    offset = 1500;
+    return lookup("MRI", [item]);
+  }, 1000, issued);
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  await assert.rejects(adapter.lookupServiceCoverage(session, "MRI"), { code: "VERIFICATION_REQUIRED" });
+  assert.equal(dispatches, 1);
+  expiryOnResponse = 1500;
+  await assert.rejects(adapter.lookupServiceCoverage(session, "MRI"), { code: "VERIFICATION_REQUIRED" });
+  assert.equal(dispatches, 1);
   await assert.rejects(adapter.getMemberContext(session), { code: "VERIFICATION_REQUIRED" });
 });
 
@@ -550,17 +824,106 @@ function lookup(query: string, matchedServices: unknown) {
   return Response.json({ memberToken, policyNumber: "private-policy", isReadOnlyLookup: true, searchQuery: query, matchedServices });
 }
 
+function contextExpiryError(reason: string) {
+  return (error: unknown) => {
+    assert.ok(error instanceof CoreReadError);
+    assert.equal(error.code, "INVALID_CORE_RESPONSE");
+    assert.equal(error.diagnostic?.step, "context");
+    assert.equal(error.diagnostic?.upstreamStatus, 200);
+    assert.equal(error.diagnostic?.reason, reason);
+    return true;
+  };
+}
+
+test("synthetic Core Web blocks protected reads for a context timestamp without a timezone", async (t) => {
+  const { base, headers } = await web(t, async (input) => {
+    const endpoint = new URL(String(input));
+    if (endpoint.pathname.endsWith("/context")) {
+      return Response.json({ ...context, sessionExpiresAtUtc: timezoneFreeContextExpiry });
+    }
+    assert.fail("Unauthorized service lookup after malformed context");
+  });
+  const member = await fetch(base + "/v1/member/context", { headers });
+  assert.equal(member.status, 502);
+  assert.deepEqual(await member.json(), { error: "INVALID_CORE_RESPONSE" });
+  const chat = await fetch(base + "/v1/chat", { method: "POST", headers, body: '{"message":"MRI","locale":"en"}' });
+  assert.equal(chat.status, 503);
+  assert.equal((await chat.json()).code, "COVERAGE_UNAVAILABLE");
+});
+
+test("Core validates both explicit UTC forms and rejects malformed or mismatched context timestamps", async () => {
+  let sessionExpiresAtUtc: unknown = aisExpires;
+  const { adapter } = fixture(async () => Response.json({ ...context, sessionExpiresAtUtc }));
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  for (const explicitUtc of [aisExpires, aisExpires.replace(/Z$/, "+00:00")]) {
+    sessionExpiresAtUtc = explicitUtc;
+    assert.deepEqual(await adapter.getMemberContext(session), { individualRemainingAmount: 35500 });
+  }
+  for (const malformed of [undefined, null, 123, "2026-02-30T12:00:00.1234567Z", timezoneFreeContextExpiry]) {
+    sessionExpiresAtUtc = malformed;
+    await assert.rejects(adapter.getMemberContext(session), contextExpiryError("field:sessionExpiresAtUtc"));
+  }
+  sessionExpiresAtUtc = new Date(Date.parse(aisExpires) + 1001).toISOString();
+  await assert.rejects(adapter.getMemberContext(session), contextExpiryError("expiry-mismatch"));
+});
+
+test("Web requires the OTP tenant and still verifies the AIS context tenant before reads", async (t) => {
+  const deniedEvents: unknown[] = [];
+  const deniedServer = createWebDemoServer(env(), undefined, {
+    serviceAuth, reportDiagnostic: (event) => deniedEvents.push(event),
+    transport: async (input) => String(input).endsWith("/request-otp")
+      ? Response.json(otpResponse(verifiedCardNumber)) : Response.json(authResponse("Member", null))
+  });
+  deniedServer.listen(0, "127.0.0.1");
+  t.after(() => deniedServer.close());
+  await once(deniedServer, "listening");
+  const deniedAddress = deniedServer.address();
+  assert.ok(deniedAddress && typeof deniedAddress !== "string");
+  const deniedBase = `http://127.0.0.1:${deniedAddress.port}`;
+  const deniedChallenge = await (await authPost(deniedBase, "challenges", { cardNumber: verifiedCardNumber, mobileNumber })).json();
+  const deniedVerify = await authPost(deniedBase, "challenges/" + deniedChallenge.challengeId + "/verify", { oneTimeCode: "123456" });
+  assert.equal(deniedVerify.status, 401);
+  assert.equal((deniedEvents[0] as { reason: string }).reason, "field:tenantCode");
+
+  let trustedContext = false;
+  const protectedCalls: string[] = [];
+  const { base, headers } = await web(t, async (url) => {
+    const endpoint = new URL(String(url));
+    if (endpoint.pathname.endsWith("/context")) return Response.json({
+      ...context, tierName: "Gold (Class A)", tenantCode: trustedContext ? tenantCode : "other-tenant"
+    });
+    protectedCalls.push(endpoint.pathname);
+    return endpoint.pathname.endsWith("/check-coverage") ? Response.json(coverage) :
+      lookup(endpoint.searchParams.get("query")!, [item]);
+  });
+  const chat = () => fetch(base + "/v1/chat", { method: "POST", headers, body: '{"message":"MRI","locale":"en"}' });
+  const category = () => fetch(base + "/v1/member/coverage-estimate", { method: "POST", headers, body: JSON.stringify(estimate) });
+  assert.equal((await chat()).status, 503);
+  assert.equal((await category()).status, 502);
+  assert.equal(protectedCalls.length, 0);
+  trustedContext = true;
+  assert.equal((await chat()).status, 200);
+  assert.equal((await category()).status, 200);
+  assert.equal(protectedCalls.length, 2);
+});
+
 test("Web chat retrieves Arabic and English services and refreshes the verified follow-up topic", async (t) => {
   const calls: string[] = [];
   const paths: string[] = [];
   const { base, headers } = await web(t, async (input, init) => {
     const request = new Request(input, init);
+    if (new URL(request.url).pathname.endsWith("/context")) return Response.json({ ...context, tierName: "Gold (Class A)" });
     const query = new URL(request.url).searchParams.get("query")!;
     assert.equal(request.method, "GET");
     assert.ok(new URL(request.url).pathname.endsWith("/services/coverage"));
     assert.equal(new URL(request.url).searchParams.has("estimatedCost"), false);
     calls.push(query);
-    if (query === "CBC") return lookup(query, [{ ...item, serviceName: "Complete blood count", serviceCode: "CBC", copayPercent: 0 }]);
+    if (query === "CBC" || query === "صورة الدم الكاملة") {
+      const serviceName = query === "CBC" ? "Complete blood count" : "صورة الدم الكاملة";
+      return lookup(query, [{ ...item, serviceName, serviceCode: "CBC", copayPercent: 0,
+        categorySubLimitRemainingAmount: query === "CBC" ? 1200 : 0 }]);
+    }
     return lookup(query, [{ ...item, serviceName: "الرنين المغناطيسي", copayPercent: calls.length === 2 ? 20 : 10 }]);
   }, undefined, (path) => paths.push(path));
   async function chat(message: string) {
@@ -572,21 +935,205 @@ test("Web chat retrieves Arabic and English services and refreshes the verified 
   assert.equal(first.code, "COVERAGE_RESULT");
   assert.match(first.answer, /نسبة التحمل 10%/);
   assert.match(first.answer, /موافقة مسبقة مطلوبة/);
+  assert.doesNotMatch(first.answer, /الحد الفرعي/);
   const followUp = await chat("وطب نسبة التحمل كام؟");
   assert.match(followUp.answer, /نسبة التحمل 20%/);
+  const englishMri = await chat("Is MRI covered?");
+  assert.equal(englishMri.code, "COVERAGE_RESULT");
+  assert.match(englishMri.answer, /Prior approval is required/);
+  const arabicCbc = await chat("هل صورة الدم الكاملة مغطاة؟");
+  assert.equal(arabicCbc.code, "COVERAGE_RESULT");
+  assert.match(arabicCbc.answer, /صورة الدم الكاملة.*نسبة التحمل 0%/);
+  assert.match(arabicCbc.answer, /الحد الفرعي المتبقي للفئة 0\./);
   const cbc = await chat("Is CBC covered?");
   assert.match(cbc.answer, /Complete blood count.*Copay: 0%/);
+  assert.match(cbc.answer, /Remaining category sublimit: 1,200\./);
   assert.doesNotMatch(cbc.answer, /private-policy|unreviewed|880/i);
-  assert.deepEqual(calls, ["الرنين المغناطيسي", "MRI", "CBC"]);
+  assert.deepEqual(calls, ["الرنين المغناطيسي", "MRI", "MRI", "صورة الدم الكاملة", "CBC"]);
   assert.equal(paths.filter((path) => path === "/api/AiGateway/session").length, 1);
   assert.equal((await fetch(base + "/v1/member-auth/logout", { method: "POST", headers })).status, 200);
   assert.equal(paths.at(-1), "/api/AiGateway/session/revoke");
   assert.equal((await fetch(base + "/v1/chat", { method: "POST", headers, body: '{"message":"CBC"}' })).status, 401);
 });
 
+test("Web chat resolves an explicit catalog code among broader matches and refreshes that code", async (t) => {
+  const queries: string[] = [];
+  const chosen = { ...item, serviceCode: "SCAN-HEAD", serviceName: "Head scan", copayPercent: 17 };
+  const alternative = { ...item, serviceCode: "SCAN-OTHER", serviceName: "Other scan", copayPercent: 41 };
+  const { base, headers } = await web(t, async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/context")) return Response.json(context);
+    const query = url.searchParams.get("query")!;
+    queries.push(query);
+    return lookup(query, [alternative, { ...chosen, copayPercent: queries.length === 1 ? 17 : 23 }]);
+  });
+  for (const [message, expectedCopay] of [["scan-head", 17], ["What is the copay?", 23]] as const) {
+    const response = await fetch(base + "/v1/chat", {
+      method: "POST", headers, body: JSON.stringify({ message, locale: "en" })
+    });
+    assert.equal(response.status, 200);
+    const reply = await response.json();
+    assert.equal(reply.code, "COVERAGE_RESULT");
+    assert.match(reply.answer, new RegExp(`Head scan.*Copay: ${expectedCopay}%`));
+    assert.doesNotMatch(reply.answer, /Other scan|41%/);
+  }
+  assert.deepEqual(queries, ["scan-head", "SCAN-HEAD"]);
+});
+
+test("Core rejects duplicate exact codes and validates a unique exact item", async () => {
+  const alternative = { ...item, serviceCode: "SCAN-OTHER" };
+  const chosen = { ...item, serviceCode: "SCAN-HEAD" };
+  const { adapter } = fixture(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/context")) return Response.json(context);
+    const query = url.searchParams.get("query")!;
+    return lookup(query, query === "SCAN-HEAD"
+      ? [chosen, alternative, { ...chosen, serviceCode: "scan-head" }]
+      : [alternative, { ...chosen, serviceCode: "SCAN-ARM", copayPercent: "10" }]);
+  });
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  assert.deepEqual(await adapter.lookupServiceCoverage(session, "SCAN-HEAD"), { kind: "ambiguous", services: [] });
+  await assert.rejects(adapter.lookupServiceCoverage(session, "SCAN-ARM"), (error: unknown) => {
+    assert.ok(error instanceof CoreReadError);
+    assert.equal(error.code, "INVALID_CORE_RESPONSE");
+    assert.equal(error.diagnostic?.step, "service-lookup");
+    assert.equal(error.diagnostic?.upstreamStatus, 200);
+    assert.equal(error.diagnostic?.reason, "field:copayPercent");
+    return true;
+  });
+});
+
+test("Web presents catalog choices, rejects stale buttons and re-reads a numbered or named selection", async (t) => {
+  const queries: string[] = [];
+  const head = { ...item, serviceCode: "SCAN-HEAD", serviceName: "Head scan" };
+  const knee = { ...item, serviceCode: "SCAN-KNEE", serviceName: "تصوير الركبة", copayPercent: 27 };
+  const { base, headers } = await web(t, async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/context")) return Response.json(context);
+    const query = url.searchParams.get("query")!;
+    queries.push(query);
+    if (query === "unknown procedure") return lookup(query, []);
+    if (query === "SCAN-KNEE") return lookup(query, [head, knee]);
+    if (query === "SCAN-HEAD") return lookup(query, [knee, head]);
+    return lookup(query, [head, { ...knee, copayPercent: "coverage must be fetched again" }]);
+  });
+  const chat = async (message: string, choiceSetId?: string) => {
+    const response = await fetch(base + "/v1/chat", {
+      method: "POST", headers, body: JSON.stringify({ message, choiceSetId })
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const first = await chat("Is MRI covered?");
+  assert.equal(first.code, "SERVICE_CHOICES");
+  assert.deepEqual(first.choices.services, [
+    { serviceCode: "SCAN-HEAD", serviceName: "Head scan" },
+    { serviceCode: "SCAN-KNEE", serviceName: "تصوير الركبة" }
+  ]);
+  assert.equal((await chat("option 9")).choices.id, first.choices.id);
+  assert.equal((await chat("What is the copay?")).choices.id, first.choices.id);
+  const second = await chat("هل تحليل صورة الدم الكاملة مغطى؟");
+  assert.notEqual(second.choices.id, first.choices.id);
+  assert.equal((await chat("1", first.choices.id)).code, "SERVICE_SELECTION_EXPIRED");
+  assert.match((await chat("الخيار رقم ٢")).answer, /تصوير الركبة.*27%/);
+  assert.match((await chat("هل لازم موافقة مسبقة؟")).answer, /موافقة مسبقة مطلوبة/);
+  assert.equal((await chat("2", second.choices.id)).code, "SERVICE_SELECTION_EXPIRED");
+  await chat("MRI");
+  assert.match((await chat("I want Head scan")).answer, /^Head scan:/);
+  const button = await chat("MRI");
+  assert.match((await chat("1", button.choices.id)).answer, /^Head scan:/);
+  await chat("MRI");
+  assert.equal((await chat("unknown procedure")).code, "SERVICE_NOT_FOUND");
+  assert.equal((await chat("1")).code, "SERVICE_SELECTION_EXPIRED");
+  assert.deepEqual(queries, [
+    "MRI", "تحليل صورة الدم الكاملة", "SCAN-KNEE", "SCAN-KNEE", "MRI", "SCAN-HEAD",
+    "MRI", "SCAN-HEAD", "MRI", "unknown procedure"
+  ]);
+});
+
+test("pending choices are session-bound and expire before the underlying verified session", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const expiresAt = now + 240_000;
+  const issued = { ...ais, expiresAtUtc: new Date(expiresAt).toISOString() };
+  const auth = new SyntheticCoreMemberAuth({
+    localToken, verifiedCardNumber, tenantCode, memberKey: "synthetic-member", tenantKey: tenantCode, expiresAt
+  }, () => now);
+  let lookups = 0;
+  const adapter = new CoreGatewayAdapter({ origin: coreOrigin, auth, serviceAuth, transport: gatewayTransport(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/context")) return Response.json({ ...context, sessionExpiresAtUtc: issued.expiresAtUtc });
+    lookups++;
+    return lookup(url.searchParams.get("query")!, [item, { ...item, serviceCode: "OTHER", serviceName: "Other scan" }]);
+  }, issued) });
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  const conversation = new CoreCoverageConversation(adapter);
+  const pending = await conversation.answer(session, localToken, "Generic scan", "en");
+  assert.ok(pending.choices);
+  const otherSession = { ...session, memberKey: "other-member", tenantKey: "other-tenant" };
+  const crossSession = await conversation.answer(otherSession, "other-token", "1", "en", undefined, pending.choices.id);
+  assert.equal(crossSession.code, "SERVICE_SELECTION_EXPIRED");
+  now += 120_001;
+  assert.equal(await adapter.resolveSession(localToken), session);
+  assert.equal((await conversation.answer(session, localToken, "option 1", "en")).code, "SERVICE_SELECTION_EXPIRED");
+  assert.equal(lookups, 1);
+});
+
+test("Web accepts the exact displayed catalog label and code as typed selections", async (t) => {
+  const queries: string[] = [];
+  const rows = [
+    { ...item, serviceCode: "SCAN123", serviceName: "Contrast scan!" },
+    { ...item, serviceCode: "OTHER", serviceName: "Other scan" }
+  ];
+  const { base, headers } = await web(t, async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/context")) return Response.json(context);
+    const query = url.searchParams.get("query")!;
+    queries.push(query);
+    return lookup(query, rows);
+  });
+  const chat = async (message: string) => (await fetch(base + "/v1/chat", {
+    method: "POST", headers, body: JSON.stringify({ message })
+  })).json();
+  for (const selection of ["SCAN123", "Contrast scan!"]) {
+    assert.equal((await chat("Generic scan")).code, "SERVICE_CHOICES");
+    assert.equal((await chat(selection)).code, "COVERAGE_RESULT");
+  }
+  assert.equal((await chat("SCAN123")).code, "PRIVATE_INPUT");
+  assert.deepEqual(queries, ["Generic scan", "SCAN123", "Generic scan", "SCAN123"]);
+});
+
+test("catalog choices are capped and duplicated names require a number or code", async (t) => {
+  const rows = Array.from({ length: 8 }, (_, index) => ({
+    ...item, serviceCode: "SCAN-" + index, serviceName: index < 2 ? "Same scan name" : "Scan variant " + index
+  }));
+  const queries: string[] = [];
+  const { base, headers } = await web(t, async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/context")) return Response.json(context);
+    const query = url.searchParams.get("query")!;
+    queries.push(query);
+    return lookup(query, rows);
+  });
+  const chat = async (message: string) => (await fetch(base + "/v1/chat", {
+    method: "POST", headers, body: JSON.stringify({ message })
+  })).json();
+  const list = await chat("Generic scan");
+  assert.equal(list.code, "SERVICE_CHOICES");
+  assert.equal(list.choices.services.length, 6);
+  assert.equal(list.choices.hasMore, true);
+  assert.equal((await chat("I want Same scan name")).choices.id, list.choices.id);
+  assert.equal((await chat("7")).choices.id, list.choices.id);
+  assert.equal((await chat("2")).code, "COVERAGE_RESULT");
+  assert.deepEqual(queries, ["Generic scan", "SCAN-1"]);
+});
+
 test("ambiguous, unsupported and invalid service replies fail closed", async (t) => {
   const queries: string[] = [];
   const { base, headers } = await web(t, async (input) => {
+    if (new URL(String(input)).pathname.endsWith("/context")) return Response.json({ ...context, tierName: "Silver (Class B)" });
     const query = new URL(String(input)).searchParams.get("query")!;
     queries.push(query);
     if (query === "Dental Scaling") return lookup(query, [item, { ...item, serviceCode: "other" }]);
@@ -601,8 +1148,216 @@ test("ambiguous, unsupported and invalid service replies fail closed", async (t)
   assert.equal((await chat({ message: verifiedCardNumber })).body.code, "CLARIFICATION_NEEDED");
   assert.equal((await chat({ message: "MRI" }, { ...headers, authorization: "Bearer " + "b".repeat(43) })).status, 401);
   assert.equal((await chat({ message: "Is MRI or CBC covered?" })).body.code, "CLARIFICATION_NEEDED");
-  assert.equal((await chat({ message: "Dental Scaling" })).body.code, "CLARIFICATION_NEEDED");
-  assert.equal((await chat({ message: "unknown procedure" })).body.code, "CLARIFICATION_NEEDED");
+  assert.equal((await chat({ message: "Dental Scaling" })).body.code, "SERVICE_CHOICES");
+  assert.equal((await chat({ message: "unknown procedure" })).body.code, "SERVICE_NOT_FOUND");
   assert.equal((await chat({ message: "CBC" })).body.code, "COVERAGE_UNAVAILABLE");
   assert.deepEqual(queries, ["Dental Scaling", "unknown procedure", "CBC"]);
+});
+
+test("chat reports safe redacted step diagnostics for staff-login, AIS, context and lookup failures without mock fallback", async (t) => {
+  const cases = [
+    {
+      name: "staff-login HTTP 429",
+      expectedStep: "staff-login",
+      expectedCode: "CORE_AUTH_UNAVAILABLE",
+      expectedStatus: 429,
+      expectedReason: "rate-limited",
+      transport: async (input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+        if (path.endsWith("/verify-otp")) return Response.json(authResponse("Member", tenantCode));
+        if (path.endsWith("/staff-login")) return new Response("secret rate limit detail", { status: 429 });
+        return assert.fail("must not reach gateway");
+      }
+    },
+    {
+      name: "staff-login invalid subjectId",
+      expectedStep: "staff-login",
+      expectedCode: "CORE_AUTH_UNAVAILABLE",
+      expectedStatus: 200,
+      expectedReason: "field:subjectId",
+      transport: async (input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+        if (path.endsWith("/verify-otp")) return Response.json(authResponse("Member", tenantCode));
+        if (path.endsWith("/staff-login")) return Response.json({ ...authResponse("AiOrchestrator"), subjectId: 1 });
+        return assert.fail("must not reach gateway");
+      }
+    },
+    {
+      name: "AIS clock skew",
+      expectedStep: "ais-issue",
+      expectedCode: "INVALID_CORE_RESPONSE",
+      expectedStatus: 200,
+      expectedReason: "clock-skew",
+      transport: async (input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+        if (path.endsWith("/verify-otp")) return Response.json(authResponse("Member", tenantCode));
+        if (path.endsWith("/staff-login")) return Response.json(authResponse("AiOrchestrator"));
+        return Response.json({ ...ais, expiresAtUtc: new Date(Date.now() + 10 * 60_000).toISOString() });
+      }
+    },
+    {
+      name: "context expiry drift > 1s",
+      expectedStep: "context",
+      expectedCode: "INVALID_CORE_RESPONSE",
+      expectedStatus: 200,
+      expectedReason: "expiry-mismatch",
+      transport: async (input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+        if (path.endsWith("/verify-otp")) return Response.json(authResponse("Member", tenantCode));
+        if (path.endsWith("/staff-login")) return Response.json(authResponse("AiOrchestrator"));
+        if (path.endsWith("/session")) return Response.json(ais);
+        return Response.json({ ...context, sessionExpiresAtUtc: new Date(Date.parse(aisExpires) + 5000).toISOString() });
+      }
+    },
+    {
+      name: "service-lookup echo mismatch",
+      expectedStep: "service-lookup",
+      expectedCode: "INVALID_CORE_RESPONSE",
+      expectedStatus: 200,
+      expectedReason: "echo-mismatch",
+      transport: async (input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+        if (path.endsWith("/verify-otp")) return Response.json(authResponse("Member", tenantCode));
+        if (path.endsWith("/staff-login")) return Response.json(authResponse("AiOrchestrator"));
+        if (path.endsWith("/session")) return Response.json(ais);
+        if (path.endsWith("/context")) return Response.json(context);
+        return lookup("OTHER", [item]);
+      }
+    }
+  ];
+
+  for (const scenario of cases) {
+    const reports: unknown[] = [];
+    const diagnostics: Array<{
+      operation: string; step: string; code: string; upstreamStatus: number | null; elapsedMs: number; reason: string;
+    }> = [];
+    const server = createWebDemoServer(env(), () => { throw new Error("provider must never run"); }, {
+      transport: scenario.transport,
+      report: (event) => reports.push(event),
+      reportDiagnostic: (event) => diagnostics.push(event)
+    });
+    server.listen(0, "127.0.0.1");
+    t.after(() => server.close());
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = "http://127.0.0.1:" + address.port;
+    const token = await verifyThroughWeb(base, verifiedCardNumber, mobileNumber);
+    const reply = await fetch(base + "/v1/chat", {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: '{"message":"MRI","locale":"en"}'
+    });
+    assert.equal(reply.status, 503, scenario.name);
+    const body = await reply.json();
+    assert.equal(body.code, "COVERAGE_UNAVAILABLE", scenario.name);
+    assert.doesNotMatch(JSON.stringify(body), /20%|5,000|staff|secret|AIS-/i);
+    assert.deepEqual(reports, [{ operation: "chat", code: scenario.expectedCode }], scenario.name);
+    assert.equal(diagnostics.length, 1, scenario.name);
+    assert.equal(diagnostics[0].operation, "chat", scenario.name);
+    assert.equal(diagnostics[0].step, scenario.expectedStep, scenario.name);
+    assert.equal(diagnostics[0].code, scenario.expectedCode, scenario.name);
+    assert.equal(diagnostics[0].upstreamStatus, scenario.expectedStatus, scenario.name);
+    assert.equal(diagnostics[0].reason, scenario.expectedReason, scenario.name);
+    assert.equal(typeof diagnostics[0].elapsedMs, "number", scenario.name);
+    assert.ok(diagnostics[0].elapsedMs >= 0, scenario.name);
+    assert.doesNotMatch(JSON.stringify(diagnostics[0]), new RegExp(`${jwt}|${memberToken}|synthetic-password|secret rate limit`, "i"));
+  }
+});
+
+test("Core adapter tolerates sub-second context expiry rounding and case-normalized lookup query", async (t) => {
+  const issuedMs = Date.now() + 240_000;
+  const subSecondIssued = new Date(issuedMs - (issuedMs % 1000) + 450).toISOString();
+  const truncatedContext = new Date(issuedMs - (issuedMs % 1000)).toISOString();
+  const server = createWebDemoServer(env(), undefined, {
+    serviceAuth,
+    transport: async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+      if (url.pathname.endsWith("/verify-otp")) return Response.json(authResponse("Member", tenantCode));
+      if (url.pathname.endsWith("/session")) return Response.json({ ...ais, expiresAtUtc: subSecondIssued });
+      if (url.pathname.endsWith("/context")) return Response.json({ ...context, sessionExpiresAtUtc: truncatedContext });
+      return lookup("mri", [{ ...item, isCoveredByPolicy: false, indicativeNetworkPriceEgp: 1200 }]);
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = "http://127.0.0.1:" + address.port;
+  const token = await verifyThroughWeb(base, verifiedCardNumber, mobileNumber);
+  const reply = await fetch(base + "/v1/chat", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: '{"message":"MRI","locale":"en"}'
+  });
+  assert.equal(reply.status, 200);
+  const json = await reply.json();
+  assert.equal(json.code, "COVERAGE_RESULT");
+  assert.match(json.answer, /Not covered according to the policy lookup\./);
+
+  const covered = await fetch(base + "/v1/chat", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: '{"message":"MRI","locale":"en"}'
+  });
+  assert.equal(covered.status, 200);
+});
+
+test("Core LAN HTTP requires explicit opt-in, disabled OTP preview ignores devOtpPreview, and concurrent chat returns CHAT_BUSY", async (t) => {
+  assert.throws(
+    () => createWebDemoServer({ ...env(), TPA_CORE_ORIGIN: "http://10.0.0.5:5000" }, undefined, { serviceAuth }),
+    /CORE_MODE_REJECTED/
+  );
+  assert.doesNotThrow(
+    () => createWebDemoServer({ ...env(), TPA_CORE_ORIGIN: "http://10.0.0.5:5000", TPA_CORE_ALLOW_LAN_HTTP: "true" }, undefined, { serviceAuth })
+  );
+  assert.doesNotThrow(
+    () => createWebDemoServer({ ...env(), TPA_CORE_ORIGIN: "https://10.0.0.5:5443" }, undefined, { serviceAuth })
+  );
+
+  let previews = 0;
+  const startedLookup = Promise.withResolvers<void>();
+  const releaseLookup = Promise.withResolvers<Response>();
+  const server = createWebDemoServer(env(), undefined, {
+    serviceAuth,
+    deliverOperatorOtp: () => { previews++; },
+    transport: async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/request-otp")) return Response.json(otpResponse(verifiedCardNumber));
+      if (path.endsWith("/verify-otp")) return Response.json(authResponse("Member", tenantCode));
+      if (path.endsWith("/session")) return Response.json(ais);
+      if (path.endsWith("/context")) return Response.json(context);
+      startedLookup.resolve();
+      return releaseLookup.promise;
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = "http://127.0.0.1:" + address.port;
+  const health = await (await fetch(base + "/health")).json();
+  assert.deepEqual(health, { status: "ok", mode: "core-synthetic-dev", productionReady: false });
+
+  const token = await verifyThroughWeb(base, verifiedCardNumber, mobileNumber);
+  assert.equal(previews, 0);
+
+  const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
+  const firstChat = fetch(base + "/v1/chat", { method: "POST", headers, body: '{"message":"MRI","locale":"en"}' });
+  await startedLookup.promise;
+  const busyChat = await fetch(base + "/v1/chat", { method: "POST", headers, body: '{"message":"CBC","locale":"en"}' });
+  assert.equal(busyChat.status, 409);
+  assert.equal((await busyChat.json()).code, "CHAT_BUSY");
+  releaseLookup.resolve(lookup("MRI", [{ ...item, indicativeNetworkPriceEgp: 2400 }]));
+  const firstReply = await (await firstChat).json();
+  assert.equal(firstReply.code, "COVERAGE_RESULT");
+  assert.match(firstReply.answer, /Indicative network price: 2,400 EGP/);
 });

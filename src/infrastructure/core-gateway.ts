@@ -1,58 +1,89 @@
 import type { Coverage, ServiceCode, VerifiedSession } from "../contracts.ts";
 import {
-  CoreReadError, parseCategoryEstimate, type CategoryEstimate, type CategoryEstimateRequest, type CoreMemberAuth,
-  type CoreMemberBackend, type CoreMemberGrant, type CoreServiceAuth, type MemberContext, type ServiceCoverage
+  CoreReadError, parseCategoryEstimate, type CategoryEstimate, type CategoryEstimateRequest, type CoreDiagnosticStep,
+  type CoreMemberAuth, type CoreMemberBackend, type CoreMemberGrant, type CoreServiceAuth, type MemberContext,
+  type CatalogService, type ServiceCoverage, type ServiceLookup
 } from "../ports/core-member.ts";
 import { isRecord } from "../record-validation.ts";
-import { awaitCore, coreDeadline, coreOrigin, requestCore } from "./core-http.ts";
+import { awaitCore, coreDeadline, coreOrigin, parseCoreUtc, requestCore } from "./core-http.ts";
 
 const AIS_TTL_MINUTES = 5;
+const CORE_SERVICE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 type AisSession = Readonly<{ token: string; expiresAt: number }>;
-type AisSlot = { pending: Promise<AisSession>; waiters: Set<() => void>; expiresAt?: number };
+type IssuedAis = Readonly<{ token: string; expiresAt?: number }>;
+type AisSlot = { pending: Promise<AisSession>; waiters: Set<() => void>; issued?: IssuedAis; issuanceUnconfirmed?: boolean };
 
-function record(value: unknown): Record<string, unknown> {
-  if (!isRecord(value)) throw new CoreReadError("INVALID_CORE_RESPONSE");
+function invalidResponse(step: CoreDiagnosticStep, reason: string, elapsedMs?: number, upstreamStatus: number | null = 200): CoreReadError {
+  return new CoreReadError("INVALID_CORE_RESPONSE", { step, upstreamStatus, elapsedMs, reason });
+}
+
+function record(value: unknown, step: CoreDiagnosticStep, elapsedMs?: number): Record<string, unknown> {
+  if (!isRecord(value)) throw invalidResponse(step, "not-object", elapsedMs);
   return value;
 }
 
-function amount(value: unknown, max = Number.MAX_VALUE): number {
+function amount(value: unknown, max: number, step: CoreDiagnosticStep, reason: string, elapsedMs?: number): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max) {
-    throw new CoreReadError("INVALID_CORE_RESPONSE");
+    throw invalidResponse(step, reason, elapsedMs);
   }
   return value;
 }
 
-function nullableAmount(value: unknown): number | null {
-  return value === null ? null : amount(value);
+function nullableAmount(value: unknown, step: CoreDiagnosticStep, reason: string, elapsedMs?: number): number | null {
+  return value === null ? null : amount(value, Number.MAX_VALUE, step, reason, elapsedMs);
 }
 
-function flag(value: unknown): boolean {
-  if (typeof value !== "boolean") throw new CoreReadError("INVALID_CORE_RESPONSE");
+function flag(value: unknown, step: CoreDiagnosticStep, reason: string, elapsedMs?: number): boolean {
+  if (typeof value !== "boolean") throw invalidResponse(step, reason, elapsedMs);
   return value;
 }
 
-function date(value: unknown): number {
-  const timestamp = typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value)
-    ? Date.parse(value) : NaN;
-  if (!Number.isFinite(timestamp)) throw new CoreReadError("INVALID_CORE_RESPONSE");
+function date(value: unknown, step: CoreDiagnosticStep, reason: string, elapsedMs?: number): number {
+  const timestamp = parseCoreUtc(value);
+  if (!Number.isFinite(timestamp)) throw invalidResponse(step, reason, elapsedMs);
   return timestamp;
 }
 
-function serviceCoverage(value: unknown): ServiceCoverage {
-  const item = record(value);
-  if (typeof item.serviceCode !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(item.serviceCode) ||
-      typeof item.serviceName !== "string" || !item.serviceName.trim() || item.serviceName.length > 120 ||
-      /[\p{Cc}\p{Cf}]/u.test(item.serviceName)) throw new CoreReadError("INVALID_CORE_RESPONSE");
+function memberContext(value: unknown, ais: AisSession, expectedTenant: string, elapsedMs: number) {
+  const context = record(value, "context", elapsedMs);
+  if (context.memberToken !== ais.token) throw invalidResponse("context", "token-mismatch", elapsedMs);
+  if (context.tenantCode !== expectedTenant) throw invalidResponse("context", "tenant-mismatch", elapsedMs);
+  const contextExpiry = date(context.sessionExpiresAtUtc, "context", "field:sessionExpiresAtUtc", elapsedMs);
+  if (Math.abs(contextExpiry - ais.expiresAt) > 1000) throw invalidResponse("context", "expiry-mismatch", elapsedMs);
   return {
-    serviceCode: item.serviceCode,
-    serviceName: item.serviceName,
-    isCoveredByPolicy: flag(item.isCoveredByPolicy),
-    requiresPreApproval: flag(item.requiresPreApproval),
-    copayPercent: amount(item.copayPercent, 100),
-    insurerCoveragePercent: amount(item.insurerCoveragePercent, 100),
-    individualRemainingAmount: amount(item.individualRemainingAmount),
-    categorySubLimitRemainingAmount: nullableAmount(item.categorySubLimitRemainingAmount),
-    indicativeNetworkPriceEgp: nullableAmount(item.indicativeNetworkPriceEgp)
+    expiresAt: contextExpiry,
+    individualRemainingAmount: amount(
+      context.individualRemainingAmount, Number.MAX_VALUE, "context", "field:individualRemainingAmount", elapsedMs
+    )
+  };
+}
+
+function catalogService(value: unknown, elapsedMs: number): CatalogService {
+  const step: CoreDiagnosticStep = "service-lookup";
+  const item = record(value, step, elapsedMs);
+  if (typeof item.serviceCode !== "string" || !CORE_SERVICE_CODE.test(item.serviceCode)) {
+    throw invalidResponse(step, "field:serviceCode", elapsedMs);
+  }
+  if (typeof item.serviceName !== "string" || !item.serviceName.trim() || item.serviceName.length > 120 ||
+      /[\p{Cc}\p{Cf}]/u.test(item.serviceName)) {
+    throw invalidResponse(step, "field:serviceName", elapsedMs);
+  }
+  return { serviceCode: item.serviceCode, serviceName: item.serviceName };
+}
+
+function serviceCoverage(value: unknown, elapsedMs: number): ServiceCoverage {
+  const step = "service-lookup";
+  const service = catalogService(value, elapsedMs);
+  const item = record(value, step, elapsedMs);
+  return {
+    ...service,
+    isCoveredByPolicy: flag(item.isCoveredByPolicy, step, "field:isCoveredByPolicy", elapsedMs),
+    requiresPreApproval: flag(item.requiresPreApproval, step, "field:requiresPreApproval", elapsedMs),
+    copayPercent: amount(item.copayPercent, 100, step, "field:copayPercent", elapsedMs),
+    insurerCoveragePercent: amount(item.insurerCoveragePercent, 100, step, "field:insurerCoveragePercent", elapsedMs),
+    individualRemainingAmount: amount(item.individualRemainingAmount, Number.MAX_VALUE, step, "field:individualRemainingAmount", elapsedMs),
+    categorySubLimitRemainingAmount: nullableAmount(item.categorySubLimitRemainingAmount, step, "field:categorySubLimitRemainingAmount", elapsedMs),
+    indicativeNetworkPriceEgp: nullableAmount(item.indicativeNetworkPriceEgp, step, "field:indicativeNetworkPriceEgp", elapsedMs)
   };
 }
 
@@ -78,27 +109,36 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
 
   async resolveSession(localToken: string): Promise<VerifiedSession | null> {
     const session = this.#auth.resolveSession(localToken);
-    return session && (this.#sessions.get(session)?.expiresAt ?? Infinity) > Date.now() ? session : null;
+    return session && (this.#sessions.get(session)?.issued?.expiresAt ?? Infinity) > Date.now() ? session : null;
   }
 
   async revokeSession(localToken: string): Promise<void> {
     const session = this.#auth.revokeSession(localToken);
-    if (!session) throw new CoreReadError("VERIFICATION_REQUIRED");
+    if (!session) throw new CoreReadError("VERIFICATION_REQUIRED", { step: "session-validation", upstreamStatus: null, reason: "missing-session" });
     const pending = this.#revocations.get(session);
     if (pending) return pending;
     const slot = this.#sessions.get(session);
-    if (!slot) return;
+    if (!slot) {
+      this.#auth.releaseSession?.(localToken);
+      return;
+    }
     const revoke = (async () => {
       // In-flight issuance can finish so logout can revoke its token.
-      const ais = await slot.pending.catch(() => undefined);
-      if (ais && ais.expiresAt > Date.now()) {
+      const ais = await slot.pending.catch(() => slot.issued);
+      if (!ais && slot.issuanceUnconfirmed) {
+        throw new CoreReadError("CORE_UNAVAILABLE", { step: "ais-issue", upstreamStatus: null, reason: "unconfirmed-issuance" });
+      }
+      if (ais && (ais.expiresAt === undefined || ais.expiresAt > Date.now())) {
         await coreDeadline(this.#timeoutMs, undefined, async (signal, ensureOpen) => {
-          const value = record(await this.#send("/session/revoke", { memberToken: ais.token }, signal, ensureOpen));
-          if (value.memberToken !== ais.token || value.isRevoked !== true) throw new CoreReadError("INVALID_CORE_RESPONSE");
-          date(value.revokedAtUtc);
-        });
+          const response = await this.#send("ais-revoke", "/session/revoke", { memberToken: ais.token }, signal, ensureOpen);
+          const value = record(response.value, "ais-revoke", response.elapsedMs);
+          if (value.memberToken !== ais.token) throw invalidResponse("ais-revoke", "token-mismatch", response.elapsedMs);
+          if (value.isRevoked !== true) throw invalidResponse("ais-revoke", "field:isRevoked", response.elapsedMs);
+          date(value.revokedAtUtc, "ais-revoke", "field:revokedAtUtc", response.elapsedMs);
+        }, "ais-revoke");
       }
       this.#sessions.delete(session);
+      this.#auth.releaseSession?.(localToken);
     })().finally(() => { this.#revocations.delete(session); });
     this.#revocations.set(session, revoke);
     return revoke;
@@ -109,11 +149,10 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
   }
 
   async getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext> {
-    return this.#read(session, "/context", undefined, signal, (value, ais, grant) => {
-      const context = record(value);
-      if (context.memberToken !== ais.token || context.tenantCode !== grant.tenantCode ||
-          date(context.sessionExpiresAtUtc) !== ais.expiresAt) throw new CoreReadError("INVALID_CORE_RESPONSE");
-      return { individualRemainingAmount: amount(context.individualRemainingAmount) };
+    return this.#read(session, "context", "/context", undefined, signal, (value, ais, grant, elapsedMs, boundContextExpiry) => {
+      const context = memberContext(value, ais, grant.tenantCode, elapsedMs);
+      boundContextExpiry(context.expiresAt);
+      return { individualRemainingAmount: context.individualRemainingAmount };
     });
   }
 
@@ -121,52 +160,87 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
     session: VerifiedSession, estimate: CategoryEstimateRequest, signal?: AbortSignal
   ): Promise<CategoryEstimate> {
     const request = parseCategoryEstimate(estimate);
-    return this.#read(session, "/check-coverage", { ...request, providerCode: null }, signal, (value) => {
-      const result = record(value);
-      if (result.isReadOnlySimulation !== true || result.benefitCategory !== request.benefitCategory ||
-          result.estimatedCost !== request.estimatedCost) throw new CoreReadError("INVALID_CORE_RESPONSE");
+    return this.#read(session, "category-estimate", "/check-coverage", { ...request, providerCode: null }, signal, (value, _ais, _grant, elapsedMs) => {
+      const step: CoreDiagnosticStep = "category-estimate";
+      const result = record(value, step, elapsedMs);
+      if (result.isReadOnlySimulation !== true) throw invalidResponse(step, "field:isReadOnlySimulation", elapsedMs);
+      if (result.benefitCategory !== request.benefitCategory || result.estimatedCost !== request.estimatedCost) {
+        throw invalidResponse(step, "echo-mismatch", elapsedMs);
+      }
       return {
         ...request,
-        isEligible: flag(result.isEligible),
-        isCovered: flag(result.isCovered),
-        requiresPreApproval: flag(result.requiresPreApproval),
-        copayPercent: amount(result.copayPercent, 100),
-        memberCopayAmount: amount(result.memberCopayAmount),
-        insurerShareAmount: amount(result.insurerShareAmount),
-        individualRemainingBefore: amount(result.individualRemainingBefore),
-        subLimitRemainingBefore: nullableAmount(result.subLimitRemainingBefore)
+        isEligible: flag(result.isEligible, step, "field:isEligible", elapsedMs),
+        isCovered: flag(result.isCovered, step, "field:isCovered", elapsedMs),
+        requiresPreApproval: flag(result.requiresPreApproval, step, "field:requiresPreApproval", elapsedMs),
+        copayPercent: amount(result.copayPercent, 100, step, "field:copayPercent", elapsedMs),
+        memberCopayAmount: amount(result.memberCopayAmount, Number.MAX_VALUE, step, "field:memberCopayAmount", elapsedMs),
+        insurerShareAmount: amount(result.insurerShareAmount, Number.MAX_VALUE, step, "field:insurerShareAmount", elapsedMs),
+        individualRemainingBefore: amount(result.individualRemainingBefore, Number.MAX_VALUE, step, "field:individualRemainingBefore", elapsedMs),
+        subLimitRemainingBefore: nullableAmount(result.subLimitRemainingBefore, step, "field:subLimitRemainingBefore", elapsedMs)
       };
     });
   }
 
-  async lookupServiceCoverage(session: VerifiedSession, query: string, signal?: AbortSignal): Promise<ServiceCoverage | null> {
+  async lookupServiceCoverage(
+    session: VerifiedSession, query: string, signal?: AbortSignal, exact?: "exact-code"
+  ): Promise<ServiceLookup> {
     const grant = this.#auth.grantFor(session);
-    if (!grant) throw new CoreReadError("VERIFICATION_REQUIRED");
-    if (!/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ()/-]{0,119}$/u.test(query) ||
+    if (!grant) throw new CoreReadError("VERIFICATION_REQUIRED", { step: "session-validation", upstreamStatus: null, reason: "inactive-grant" });
+    if (!(exact ? CORE_SERVICE_CODE : /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ()/_-]{0,119}$/u).test(query) ||
         query.toLowerCase().includes(grant.verifiedCardNumber.toLowerCase())) {
       throw new CoreReadError("UNSUPPORTED_SERVICE");
     }
     const params = new URLSearchParams({ query });
-    return this.#read(session, "/services/coverage?" + params, undefined, signal, (value, ais) => {
-      const result = record(value);
-      if (result.memberToken !== ais.token || result.isReadOnlyLookup !== true || result.searchQuery !== query ||
-          (result.matchedServices !== null && !Array.isArray(result.matchedServices))) {
-        throw new CoreReadError("INVALID_CORE_RESPONSE");
+    return this.#read(session, "service-lookup", "/services/coverage?" + params, undefined, signal, (value, ais, _grant, elapsedMs) => {
+      const step: CoreDiagnosticStep = "service-lookup";
+      const result = record(value, step, elapsedMs);
+      if (result.memberToken !== ais.token) throw invalidResponse(step, "token-mismatch", elapsedMs);
+      if (result.isReadOnlyLookup !== true) throw invalidResponse(step, "field:isReadOnlyLookup", elapsedMs);
+      if (typeof result.searchQuery !== "string" || result.searchQuery.trim().toLowerCase() !== query.trim().toLowerCase()) {
+        throw invalidResponse(step, "echo-mismatch", elapsedMs);
       }
-      return result.matchedServices?.length === 1 ? serviceCoverage(result.matchedServices[0]) : null;
+      const matches = result.matchedServices;
+      if (matches === null) return { kind: "unknown" };
+      if (!Array.isArray(matches)) {
+        throw invalidResponse(step, "field:matchedServices", elapsedMs);
+      }
+      if (matches.length === 0) return { kind: "unknown" };
+      if (matches.length === 1 && !exact) return { kind: "match", coverage: serviceCoverage(matches[0], elapsedMs) };
+      const code = query.toLowerCase();
+      const exactMatches = matches.filter((candidate: unknown) => isRecord(candidate) &&
+        typeof candidate.serviceCode === "string" && candidate.serviceCode.toLowerCase() === code);
+      if (exactMatches.length === 1) return { kind: "match", coverage: serviceCoverage(exactMatches[0], elapsedMs) };
+      if (exactMatches.length > 1) return { kind: "ambiguous", services: [] };
+      if (exact) return { kind: "unknown" };
+      const services = matches.map((candidate: unknown) => catalogService(candidate, elapsedMs));
+      const counts = new Map<string, number>();
+      for (const { serviceCode } of services) {
+        const key = serviceCode.toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      const unique = services.filter(({ serviceCode }) => counts.get(serviceCode.toLowerCase()) === 1);
+      return { kind: "ambiguous", services: unique };
     });
   }
 
-  async #send(path: string, body: unknown, signal: AbortSignal, ensureOpen: () => void): Promise<unknown> {
+  async #send(
+    step: CoreDiagnosticStep, path: string, body: unknown, signal: AbortSignal, ensureOpen: () => void
+  ): Promise<{ value: unknown; elapsedMs: number }> {
     const jwt = await this.#serviceAuth.accessToken(signal);
     ensureOpen();
-    const response = await requestCore(this.#transport, this.#origin, "/api/AiGateway" + path, body, jwt, signal);
-    if (response.status === 200) return response.value;
+    const response = await requestCore(this.#transport, this.#origin, "/api/AiGateway" + path, body, jwt, signal, step);
+    if (response.status === 200) return { value: response.value, elapsedMs: response.elapsedMs };
+    const denied = path === "/session/revoke" ? "CORE_UNAVAILABLE" : "VERIFICATION_REQUIRED";
     if (response.status === 401 || response.status === 403) {
       this.#serviceAuth.invalidate(jwt);
-      throw new CoreReadError("VERIFICATION_REQUIRED");
+      throw new CoreReadError(denied, { step, upstreamStatus: response.status, elapsedMs: response.elapsedMs, reason: "http-status" });
     }
-    throw new CoreReadError(response.status === 404 ? "VERIFICATION_REQUIRED" : "CORE_UNAVAILABLE");
+    throw new CoreReadError(response.status === 404 ? denied : "CORE_UNAVAILABLE", {
+      step,
+      upstreamStatus: response.status,
+      elapsedMs: response.elapsedMs,
+      reason: response.status === 429 ? "rate-limited" : "http-status"
+    });
   }
 
   #open(session: VerifiedSession, grant: CoreMemberGrant, waiter: () => void): AisSlot {
@@ -181,7 +255,7 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
       const jwt = await this.#serviceAuth.accessToken(AbortSignal.any([signal, grant.signal]));
       ensureOpen();
       if (this.#auth.grantFor(session) !== grant || session.expiresAt <= Date.now()) {
-        throw new CoreReadError("VERIFICATION_REQUIRED");
+        throw new CoreReadError("VERIFICATION_REQUIRED", { step: "session-validation", upstreamStatus: null, reason: "inactive-grant" });
       }
       const hasActiveWaiter = [...waiters].some((check) => {
         try {
@@ -191,63 +265,108 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
           return false;
         }
       });
-      if (!hasActiveWaiter) throw new CoreReadError("CORE_CANCELLED");
+      if (!hasActiveWaiter) throw new CoreReadError("CORE_CANCELLED", { step: "ais-issue", upstreamStatus: null, reason: "cancelled" });
+      // A lost response can leave a grant at Core without a token we can revoke.
+      slot.issuanceUnconfirmed = true;
       const result = await requestCore(this.#transport, this.#origin, "/api/AiGateway/session", {
         verifiedCardNumber: grant.verifiedCardNumber, ttlMinutes: AIS_TTL_MINUTES
-      }, jwt, signal);
+      }, jwt, signal, "ais-issue");
       if (result.status === 401 || result.status === 403) this.#serviceAuth.invalidate(jwt);
-      if (result.status !== 200) throw new CoreReadError(
-        [400, 401, 403, 404].includes(result.status) ? "VERIFICATION_REQUIRED" : "CORE_UNAVAILABLE"
-      );
-      const issued = record(result.value);
-      const expiresAt = date(issued.expiresAtUtc);
-      if (typeof issued.memberToken !== "string" || !/^AIS-[A-Za-z0-9_-]{1,252}$/.test(issued.memberToken) ||
-          issued.tenantCode !== grant.tenantCode || expiresAt <= Date.now() ||
-          expiresAt > Date.now() + (AIS_TTL_MINUTES * 60 + 30) * 1000) {
-        throw new CoreReadError("INVALID_CORE_RESPONSE");
+      if ([400, 401, 403, 404].includes(result.status)) {
+        slot.issuanceUnconfirmed = false;
+        throw new CoreReadError("VERIFICATION_REQUIRED", {
+          step: "ais-issue", upstreamStatus: result.status, elapsedMs: result.elapsedMs, reason: "http-status"
+        });
       }
-      return { token: issued.memberToken, expiresAt };
-    });
+      if (result.status !== 200) {
+        throw new CoreReadError("CORE_UNAVAILABLE", {
+          step: "ais-issue",
+          upstreamStatus: result.status,
+          elapsedMs: result.elapsedMs,
+          reason: result.status === 429 ? "rate-limited" : "http-status"
+        });
+      }
+      const issued = record(result.value, "ais-issue", result.elapsedMs);
+      if (typeof issued.memberToken !== "string" || !/^AIS-[A-Za-z0-9_-]{1,252}$/.test(issued.memberToken)) {
+        throw invalidResponse("ais-issue", "field:memberToken", result.elapsedMs);
+      }
+      // Keep the issued token for cleanup even when its accompanying grant metadata is invalid.
+      slot.issued = { token: issued.memberToken };
+      slot.issuanceUnconfirmed = false;
+      const expiresAt = date(issued.expiresAtUtc, "ais-issue", "field:expiresAtUtc", result.elapsedMs);
+      const now = Date.now();
+      if (expiresAt > now + (AIS_TTL_MINUTES * 60 + 30) * 1000) {
+        throw invalidResponse("ais-issue", "clock-skew", result.elapsedMs);
+      }
+      const ais = { token: issued.memberToken, expiresAt };
+      slot.issued = ais;
+      if (expiresAt <= now) throw invalidResponse("ais-issue", "expired", result.elapsedMs);
+      if (issued.tenantCode !== grant.tenantCode) throw invalidResponse("ais-issue", "tenant-mismatch", result.elapsedMs);
+      return ais;
+    }, "ais-issue");
     const slot: AisSlot = { pending, waiters };
     this.#sessions.set(session, slot);
-    void pending.then((ais) => { slot.expiresAt = ais.expiresAt; }, () => {
-      if (this.#sessions.get(session) === slot) this.#sessions.delete(session);
+    void pending.catch(() => {
+      if (!slot.issued && !slot.issuanceUnconfirmed && this.#sessions.get(session) === slot) this.#sessions.delete(session);
     });
     return slot;
   }
 
   async #read<T>(
-    session: VerifiedSession, path: string, body: unknown, callerSignal: AbortSignal | undefined,
-    parse: (value: unknown, ais: AisSession, grant: CoreMemberGrant) => T
+    session: VerifiedSession, step: CoreDiagnosticStep, path: string, body: unknown, callerSignal: AbortSignal | undefined,
+    parse: (value: unknown, ais: AisSession, grant: CoreMemberGrant, elapsedMs: number,
+      boundContextExpiry: (expiresAt: number) => void) => T
   ): Promise<T> {
     const grant = this.#auth.grantFor(session);
-    if (!grant || grant.signal.aborted || session.expiresAt <= Date.now()) throw new CoreReadError("VERIFICATION_REQUIRED");
+    if (!grant || grant.signal.aborted || session.expiresAt <= Date.now()) {
+      throw new CoreReadError("VERIFICATION_REQUIRED", { step: "session-validation", upstreamStatus: null, reason: "inactive-grant" });
+    }
     const signal = callerSignal ? AbortSignal.any([callerSignal, grant.signal]) : grant.signal;
     let ais: AisSession | undefined;
+    let expiresAt = session.expiresAt;
     const ensureActive = () => {
-      if (this.#auth.grantFor(session) !== grant || Date.now() >= Math.min(session.expiresAt, ais?.expiresAt ?? Infinity)) {
-        throw new CoreReadError("VERIFICATION_REQUIRED");
+      if (this.#auth.grantFor(session) !== grant || Date.now() >= expiresAt) {
+        throw new CoreReadError("VERIFICATION_REQUIRED", { step: "session-validation", upstreamStatus: null, reason: "session-expired-or-revoked" });
       }
+    };
+    const boundContextExpiry = (contextExpiry: number) => {
+      expiresAt = Math.min(expiresAt, contextExpiry);
+      ensureActive();
     };
     try {
       const result = await coreDeadline(this.#timeoutMs, signal, async (deadline, ensureOpen) => {
         const slot = this.#open(session, grant, ensureOpen);
         try {
-          ais = await awaitCore(slot.pending, deadline);
+          ais = await awaitCore(slot.pending, deadline, "ais-issue");
+        } catch (error) {
+          if (slot.issuanceUnconfirmed && error instanceof CoreReadError && !error.diagnostic) {
+            throw new CoreReadError(error.code, { step: "ais-issue", upstreamStatus: null, reason: "unconfirmed-issuance" });
+          }
+          throw error;
         } finally {
           slot.waiters.delete(ensureOpen);
         }
-        ensureActive();
         const active = ais;
-        const expiresAfterMs = Math.max(1, Math.ceil(Math.min(session.expiresAt, active.expiresAt) - Date.now()));
-        const readSignal = AbortSignal.any([deadline, AbortSignal.timeout(expiresAfterMs)]);
-        const value = await awaitCore(this.#send("/" + encodeURIComponent(active.token) + path, body, readSignal, () => {
+        expiresAt = Math.min(expiresAt, active.expiresAt);
+        const send = (requestStep: CoreDiagnosticStep, route: string, input?: unknown) => {
+          ensureActive();
+          const readSignal = AbortSignal.any([deadline, AbortSignal.timeout(Math.max(1, expiresAt - Date.now()))]);
+          return awaitCore(this.#send(requestStep, "/" + encodeURIComponent(active.token) + route, input, readSignal, () => {
+            ensureActive();
+            ensureOpen();
+          }), readSignal, requestStep);
+        };
+        if (path !== "/context") {
+          const context = await send("context", "/context");
           ensureActive();
           ensureOpen();
-        }), readSignal);
+          boundContextExpiry(memberContext(context.value, active, grant.tenantCode, context.elapsedMs).expiresAt);
+        }
+        const response = await send(step, path, body);
         ensureActive();
-        return parse(value, active, grant);
-      });
+        ensureOpen();
+        return parse(response.value, active, grant, response.elapsedMs, boundContextExpiry);
+      }, step);
       ensureActive();
       return result;
     } catch (error) {

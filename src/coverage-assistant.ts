@@ -10,9 +10,9 @@ import { resolveBoundedBenefit, resolveTurn } from "./turn-resolution.ts";
 import { continuedFaq, FAQ_EXAMPLES, isFaqSubject, type ConversationExperiment } from "./conversation-experiment.ts";
 import { InferenceDeadlineError } from "./ports/conversation-inference.ts";
 import { replyCopy, replyLocale, type ReplyLocale } from "./reply-locale.ts";
-import type { CoreCoverageConversation } from "./core-coverage-conversation.ts";
+import type { CoreCoverageConversation, ServiceChoices } from "./core-coverage-conversation.ts";
 
-export type AssistantReply = Readonly<{ status: number; code: string; answer: string }>;
+export type AssistantReply = Readonly<{ status: number; code: string; answer: string; choices?: ServiceChoices }>;
 type ConversationDelivery = {
   update?: () => void;
   compose?: boolean;
@@ -52,7 +52,8 @@ export class CoverageAssistant {
   }
 
   async answer(
-    sessionToken: string | undefined, question: unknown, requestSignal?: AbortSignal, requestDeadline?: number, requestedLocale?: ReplyLocale
+    sessionToken: string | undefined, question: unknown, requestSignal?: AbortSignal, requestDeadline?: number,
+    requestedLocale?: ReplyLocale, choiceSetId?: string
   ): Promise<AssistantReply> {
     let locale = replyLocale(question, requestedLocale);
     if (!sessionToken) return { status: 401, code: "VERIFICATION_REQUIRED", answer: replyCopy.verifyFirst[locale] };
@@ -80,7 +81,7 @@ export class CoverageAssistant {
       this.replyLocales.set(session, locale);
       this.inFlight.add(session);
       try {
-        return await this.coreConversation.answer(session, sessionToken, message, locale, signal);
+        return await this.coreConversation.answer(session, sessionToken, message, locale, signal, choiceSetId);
       } finally {
         this.inFlight.delete(session);
       }

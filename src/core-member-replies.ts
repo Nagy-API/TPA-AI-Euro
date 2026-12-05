@@ -28,11 +28,15 @@ export function renderCategoryEstimate(estimate: CategoryEstimate): string {
 
 export function renderServiceCoverage(coverage: ServiceCoverage, locale: ReplyLocale): string {
   const { serviceName, isCoveredByPolicy, requiresPreApproval, copayPercent, individualRemainingAmount,
-    indicativeNetworkPriceEgp } = coverage;
+    categorySubLimitRemainingAmount, indicativeNetworkPriceEgp } = coverage;
   const arabic = locale === "ar-EG";
+  const sublimit = categorySubLimitRemainingAmount === null ? [] : [arabic
+    ? `الحد الفرعي المتبقي للفئة ${number(categorySubLimitRemainingAmount)}.`
+    : `Remaining category sublimit: ${number(categorySubLimitRemainingAmount)}.`];
   if (!isCoveredByPolicy) {
-    return arabic ? `${serviceName}: الخدمة غير مغطّاة حسب نتيجة الوثيقة.` :
+    const status = arabic ? `${serviceName}: الخدمة غير مغطّاة حسب نتيجة الوثيقة.` :
       `${serviceName}: Not covered according to the policy lookup.`;
+    return [status, ...sublimit].join(" ");
   }
   const facts = arabic ? [
     `${serviceName}: الخدمة مغطّاة حسب نتيجة الوثيقة.`,
@@ -43,6 +47,7 @@ export function renderServiceCoverage(coverage: ServiceCoverage, locale: ReplyLo
     `Copay: ${number(copayPercent)}%. Individual remaining balance: ${number(individualRemainingAmount)}.`,
     requiresPreApproval ? "Prior approval is required before receiving the service." : "The policy lookup does not require prior approval."
   ];
+  facts.push(...sublimit);
   if (indicativeNetworkPriceEgp !== null) {
     facts.push(arabic
       ? `السعر الاسترشادي داخل الشبكة ${number(indicativeNetworkPriceEgp)} جنيه مصري. راجع السعر الفعلي مع مقدم الخدمة.`

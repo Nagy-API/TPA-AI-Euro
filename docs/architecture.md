@@ -49,9 +49,9 @@ Before verification the gateway may provide generic public FAQs, but never prote
 
 ## Synthetic Core gateway integration
 
-Web startup selects the mock by default or explicitly injects `CoreGatewayAdapter` through a Core-specific extension of `TpaBackend`. Core routes resolve an opaque local session and issue an AIS token for its server-provisioned verified card using a separately injected service-auth interface. The adapter validates the wire response and projects a fixed set of member-visible facts. The existing conversation assistant uses the service-specific lookup and deterministic rendering in Core mode. The category estimator remains separate and always requires a cost. The application fences protected reads by the local and AIS expiries and revokes AIS on logout.
+Web startup selects the mock by default or explicitly injects `CoreGatewayAdapter` through a Core-specific extension of `TpaBackend`. Core OTP verification binds an opaque local session to a server-allowlisted card, verified subject and matching tenant. Both AIS issuance and context must identify the expected tenant before any protected data is released. The adapter projects validated catalog identities and a fixed set of member-visible policy facts. The conversation holds pending catalog choices within the verified session and re-reads exact service coverage after selection. The assistant renders results deterministically, and the separate estimator requires a cost. Protected reads are fenced by local and AIS expiries, and logout revokes AIS.
 
-Core mode is limited to authorized synthetic development and requires confirmed service authentication before live activation. The offline chat and WhatsApp paths keep their mock backend and existing provider selection. Scanner and Clinical use their own contracts. See the [Core runbook and activation gates](care-plus-core-contract-review.md).
+Core mode is limited to authorized synthetic development. Core-side Member JWT delegation and protected production transport remain acceptance gates. The offline chat and WhatsApp paths keep their mock backend and existing provider selection. Scanner and Clinical use their own contracts. See the [Core runbook and activation gates](care-plus-core-contract-review.md).
 
 ## Security details
 
