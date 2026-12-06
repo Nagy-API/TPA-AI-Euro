@@ -1,6 +1,8 @@
-# Current handoff — TPA AI Euro (2026-12-05)
+# Current handoff — TPA AI Euro (2026-12-06)
 
-**Core service resolution** — The recovered LAN recording showed 3 MRI choices and 4 CBC choices in both languages. The resumed checkpoint fixed typed selection, expiry fencing and mobile menu visibility. The full suite and fixture browser acceptance passed. Fresh live acceptance of the final checkpoint is pending because automatic review rejected the plaintext LAN startup and the sandbox has no HTTPS endpoint. Use the [manual live acceptance procedure](docs/care-plus-core-contract-review.md#manual-live-acceptance). Recommended model and effort for a subsequent integration review is GPT-6.2 Sol — High.
+**Core tools expansion** — Draft PR #27 adds individual balance and policy tier. The final offline suite passed 281/281 and focused Core tests passed 64/64. The fixture browser verified bilingual balance routing and service continuity. Next, use the approved synthetic operator flow for live acceptance of both new reads. See the [capability matrix and acceptance steps](docs/care-plus-core-tools.md#live-acceptance-for-member-tools). Recommended model and effort for the next contract review is GPT-6.2 Sol — High.
+
+**Core synthetic integration acceptance** — Nagy passed the manual Web coverage journey on 5 December on `96f874b`. On 6 December the .NET engineer independently verified AIS revocation and pre-expiry replay rejection. The upstream check used a separate synthetic session. Production gates remain open. [Sanitized acceptance record](docs/care-plus-core-contract-review.md#independent-upstream-acceptance-on-6-december-2026)
 
 **Core staff and OTP authentication** — The publication candidate is based on [Draft PR #27](https://github.com/Nagy-API/TPA-AI-Euro/pull/27) at `af115a8c6e30530cb03e4b967e27893555035309`. The Web journey binds the verified OTP subject and matching tenant, checks AIS issuance and context, and emits redacted step diagnostics. [Synthetic LAN runbook](docs/care-plus-core-contract-review.md)
 

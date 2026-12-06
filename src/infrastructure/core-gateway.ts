@@ -44,18 +44,17 @@ function date(value: unknown, step: CoreDiagnosticStep, reason: string, elapsedM
   return timestamp;
 }
 
-function memberContext(value: unknown, ais: AisSession, expectedTenant: string, elapsedMs: number) {
+function scopedContext(value: unknown, ais: AisSession, expectedTenant: string, elapsedMs: number) {
   const context = record(value, "context", elapsedMs);
   if (context.memberToken !== ais.token) throw invalidResponse("context", "token-mismatch", elapsedMs);
   if (context.tenantCode !== expectedTenant) throw invalidResponse("context", "tenant-mismatch", elapsedMs);
   const contextExpiry = date(context.sessionExpiresAtUtc, "context", "field:sessionExpiresAtUtc", elapsedMs);
   if (Math.abs(contextExpiry - ais.expiresAt) > 1000) throw invalidResponse("context", "expiry-mismatch", elapsedMs);
-  return {
-    expiresAt: contextExpiry,
-    individualRemainingAmount: amount(
-      context.individualRemainingAmount, Number.MAX_VALUE, "context", "field:individualRemainingAmount", elapsedMs
-    )
-  };
+  return { context, expiresAt: contextExpiry };
+}
+
+function individualBalance(context: Record<string, unknown>, elapsedMs: number): number {
+  return amount(context.individualRemainingAmount, Number.MAX_VALUE, "context", "field:individualRemainingAmount", elapsedMs);
 }
 
 function catalogService(value: unknown, elapsedMs: number): CatalogService {
@@ -149,10 +148,30 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
   }
 
   async getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext> {
+    return this.#readMemberContext(session, signal, (context, elapsedMs) => ({
+      individualRemainingAmount: individualBalance(context, elapsedMs)
+    }));
+  }
+
+  async getMemberPolicyTier(session: VerifiedSession, signal?: AbortSignal): Promise<string | null> {
+    return this.#readMemberContext(session, signal, (context, elapsedMs) => {
+      const tierName = context.tierName;
+      if (tierName === null || tierName === undefined) return null;
+      if (typeof tierName !== "string" || !tierName.trim() || tierName.length > 120 || /[\p{Cc}\p{Cf}]/u.test(tierName)) {
+        throw invalidResponse("context", "field:tierName", elapsedMs);
+      }
+      return tierName.trim();
+    });
+  }
+
+  #readMemberContext<T>(
+    session: VerifiedSession, signal: AbortSignal | undefined, project: (context: Record<string, unknown>, elapsedMs: number) => T
+  ): Promise<T> {
     return this.#read(session, "context", "/context", undefined, signal, (value, ais, grant, elapsedMs, boundContextExpiry) => {
-      const context = memberContext(value, ais, grant.tenantCode, elapsedMs);
-      boundContextExpiry(context.expiresAt);
-      return { individualRemainingAmount: context.individualRemainingAmount };
+      const { context, expiresAt } = scopedContext(value, ais, grant.tenantCode, elapsedMs);
+      const result = project(context, elapsedMs);
+      boundContextExpiry(expiresAt);
+      return result;
     });
   }
 
@@ -357,10 +376,12 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
           }), readSignal, requestStep);
         };
         if (path !== "/context") {
-          const context = await send("context", "/context");
+          const response = await send("context", "/context");
           ensureActive();
           ensureOpen();
-          boundContextExpiry(memberContext(context.value, active, grant.tenantCode, context.elapsedMs).expiresAt);
+          const { context, expiresAt: contextExpiry } = scopedContext(response.value, active, grant.tenantCode, response.elapsedMs);
+          individualBalance(context, response.elapsedMs);
+          boundContextExpiry(contextExpiry);
         }
         const response = await send(step, path, body);
         ensureActive();

@@ -1,10 +1,14 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-12-05
+**Updated:** 2026-12-06
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** The bilingual Core coverage checkpoint passed offline and fixture browser acceptance. A fresh authenticated replay against the synthetic LAN is pending. V0.3 is the baseline on `main`.
+**Current milestone:** Live synthetic coverage integration acceptance combines the operator Web journey on `96f874b` and an independent Core revocation check. The new balance and tier tools passed offline and fixture browser checks. Live acceptance for those tools and production approval remain open. V0.3 is the baseline on `main`.
+
+## Care+ Core tools expansion
+
+The checkpoint on `codex/care-plus-core-gateway` adds bilingual chat reads for individual remaining balance and policy tier from the existing AIS context. Each answer releases one requested field after scope and expiry checks. Service-specific limits continue through the existing coverage lookup. [Capability matrix, evidence and Core team questions](docs/care-plus-core-tools.md)
 
 ## Care+ live service resolution
 
@@ -16,7 +20,7 @@ The recovered synthetic LAN evidence records explicit UTC expiry and successful 
 
 The resumed checkpoint is based on the published Draft PR #27 head `af115a8c6e30530cb03e4b967e27893555035309`. It accepts exact displayed labels and codes within a verified pending list, fences reads by the earlier Core context expiry, keeps the top of long choice lists visible, and discards private input from the Web composer. Local checks passed on Node 24.14.1 (276 full tests and 62 focused Core and conversation tests with `TZ=Africa/Cairo`), and strict TypeScript 5.9.3 passed across 91 files. The fixture browser run verified six choices at 390×640 and bilingual MRI and CBC at 768×900 and 1440×900, with click, keyboard, typed selections, both follow-ups, safe errors and logout.
 
-Automatic approval review blocked startup over plaintext LAN HTTP. The authorized development sandbox has no HTTPS endpoint. Fresh authenticated browser acceptance and independent upstream revocation confirmation remain pending for the local operator. [Manual live acceptance](docs/care-plus-core-contract-review.md#manual-live-acceptance)
+On 5 December 2026, Nagy reported successful live OTP, three MRI and four CBC choices, the selected coverage and context switch, and browser logout. Core search and member context returned HTTP 200. Broad catalog matches, verbose follow-ups and Swagger unavailability during that run were deferred. On 6 December 2026, the .NET engineer independently confirmed AIS issuance, active context and revocation with HTTP 200, then rejection of reuse before expiry with HTTP 401 and an explicit revocation reason. That check used a separate synthetic session. [Operator acceptance and evidence requirements](docs/care-plus-core-contract-review.md#operator-acceptance-on-5-december-2026)
 
 ## Care+ Core authentication
 
@@ -32,7 +36,7 @@ Core currently trusts the AiOrchestrator service to request AIS for a verified c
 
 The Core adapter uses the updated OpenAPI contract for five-minute AIS issuance, scoped context, service lookup, category estimation and logout revocation. The existing Web assistant uses service-specific coverage for bounded Arabic and English questions and refreshes verified follow-ups by service code. Category estimation remains a separate typed operation with an explicit cost. The mock remains the default.
 
-The publication candidate passed 245/245 offline tests on Node.js 22.16.0, including 28 Core tests. Strict TypeScript 5.9.3 checked 87 files with no diagnostics. Docs and fixture validation and Git whitespace checks passed. Authenticated live Core requests remain unverified.
+The earlier publication candidate passed 245/245 offline tests on Node.js 22.16.0, including 28 Core tests. Strict TypeScript 5.9.3 checked 87 files with no diagnostics. Docs and fixture validation and Git whitespace checks passed. The later checkpoint's live results are recorded above.
 
 The updated specification documents bearer authentication, typed gateway and authentication responses, and read-only lookup and estimate flags. The ordinary entry point fails closed without confirmed service authentication. The current synthetic acceptance and remaining production gates are in the [Core runbook](docs/care-plus-core-contract-review.md).
 

@@ -35,7 +35,25 @@ Selection and benefit follow-ups re-read Core by exact service code. The gateway
 
 The recovered Chrome record used the authorized OTP form and recorded bilingual choices and successful selections. The earlier wire record showed explicit UTC and a matching member tenant. Those compatibility settings remain retired. Fresh read-only Swagger inspection confirmed typed 200 responses for staff login and both member OTP operations. The shared auth DTO still marks `tenantCode` nullable, so the application requires a non-null matching tenant specifically for members.
 
-The resumed checkpoint independently passed fixture browser acceptance at 390×640, 768×900 and 1440×900. The fixture verifies the rendered interaction and is separate from authenticated live Core evidence. Automatic approval review rejected programmatic LAN startup because it would send credentials, OTPs, AIS tokens and coverage data over plaintext HTTP. The sandbox has no HTTPS endpoint. The final authenticated LAN replay and independent upstream revocation confirmation are pending.
+The resumed checkpoint independently passed fixture browser acceptance at 390×640, 768×900 and 1440×900. The fixture verifies the rendered interaction. Automatic approval review rejected programmatic LAN startup because it would send credentials, OTPs, AIS tokens and coverage data over plaintext HTTP. The sandbox has no HTTPS endpoint. The operator subsequently completed the manual run below.
+
+## Operator acceptance on 5 December 2026
+
+Nagy reported successful member authentication and OTP against Draft PR #27 checkpoint `96f874b`. The Core search and member context requests returned HTTP 200. Chat context switched from MRI to CBC, and the browser reported successful logout.
+
+The browser offered three MRI choices and four CBC choices.
+
+Deferred observations from this run: broad catalog searches include unrelated rows alongside specific MRI and CBC matches, follow-up replies repeat the full coverage summary instead of answering the requested field, and Swagger was unavailable during the run. Earlier successful Swagger observations were from separate runs.
+
+The Web route awaits the gateway before returning logout success. For a known AIS grant that is still active, the gateway revokes the same token and requires Core HTTP 200, a matching token echo, `isRevoked: true` and a valid UTC `revokedAtUtc`. Local access is invalidated first. The gateway can complete locally when no AIS was issued or when the grant already expired. Two older app diagnostics recorded Web logout 200 and local bearer rejection with 401. Neither diagnostic replayed the AIS grant directly against Core.
+
+**Browser evidence:** The operator accepted the live synthetic Web coverage journey. Seven targeted offline tests also covered cancellation, revoke dispatch, retry and exact-code Web logout.
+
+## Independent upstream acceptance on 6 December 2026
+
+The .NET engineer reported a separate synthetic Core session with AIS issuance HTTP 200, active context HTTP 200 and revocation HTTP 200 with `isRevoked: true`. Replaying the same revoked AIS before its original expiry returned HTTP 401 with the reason “AI session token has been revoked.”
+
+Together, the 5 December browser journey and 6 December upstream check meet synthetic integration acceptance for coverage and AIS revocation. The upstream check did not replay the browser session. Live acceptance of the [new member tools](care-plus-core-tools.md#live-acceptance-for-member-tools) and the production gates remain open.
 
 ## Manual live acceptance
 

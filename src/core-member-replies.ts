@@ -8,6 +8,14 @@ function number(value: number): string {
 }
 const yesNo = (value: boolean) => value ? "yes" : "no";
 
+export function renderIndividualBalance(balance: number, locale: ReplyLocale): string {
+  return locale === "en" ? `Your individual remaining balance is ${number(balance)}.` : `رصيدك الفردي المتبقي ${number(balance)}.`;
+}
+
+export function renderPolicyTier(tier: string, locale: ReplyLocale): string {
+  return locale === "en" ? `Your policy tier is ${tier}.` : `فئة وثيقتك ${tier}.`;
+}
+
 export function renderCategoryEstimate(estimate: CategoryEstimate): string {
   const parts = [
     `${estimate.benefitCategory} category estimate for the supplied cost of ${number(estimate.estimatedCost)}.`,

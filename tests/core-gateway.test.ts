@@ -7,6 +7,8 @@ import { CoreStaffLogin } from "../src/infrastructure/core-staff-login.ts";
 import { SyntheticCoreMemberAuth } from "../src/infrastructure/synthetic-core-member-auth.ts";
 import { CoreReadError } from "../src/ports/core-member.ts";
 import { CoreCoverageConversation } from "../src/core-coverage-conversation.ts";
+import { CoverageAssistant } from "../src/coverage-assistant.ts";
+import { DemoKeywordSelector } from "../src/demo-selector.ts";
 
 const localToken = "a".repeat(43);
 const memberToken = "AIS-synthetic-gold";
@@ -31,6 +33,9 @@ const coreOrigin = "http://127.0.0.1";
 const context = {
   memberToken, tenantCode, sessionExpiresAtUtc: aisExpires,
   policyNumber: "synthetic-policy-key",
+  tierName: "Synthetic Tier A",
+  networkName: "Synthetic Network",
+  individualAnnualLimit: 77777,
   individualRemainingAmount: 35500,
   policyExclusions: { unreviewed: "private fixture" }
 };
@@ -311,6 +316,158 @@ test("the Web entry point serves Core facts deterministically without calling in
   assert.equal((await fetch(base + "/v1/member/context", { headers })).status, 401);
 });
 
+test("Core Web chat reads only the requested balance or policy tier with a fresh scoped GET", async (t) => {
+  const reads: string[] = [];
+  let balance = 35500.25;
+  let tierName = "Synthetic Tier A";
+  const { base, headers } = await web(t, async (input, init) => {
+    const request = new Request(input, init);
+    const { pathname, search } = new URL(request.url);
+    reads.push(pathname);
+    assert.equal(request.method, "GET");
+    assert.equal(pathname, "/api/AiGateway/" + memberToken + "/context");
+    assert.equal(search, "");
+    return Response.json({ ...context, individualRemainingAmount: balance, tierName });
+  });
+  const chat = (message: string) => fetch(base + "/v1/chat", {
+    method: "POST", headers, body: JSON.stringify({ message })
+  });
+  const englishBalance = await chat("How much is left in my insurance balance?");
+  assert.equal(englishBalance.status, 200);
+  assert.deepEqual(await englishBalance.json(), {
+    code: "MEMBER_BALANCE_RESULT", answer: "Your individual remaining balance is 35,500.25."
+  });
+  balance = 0;
+  assert.deepEqual(await (await chat("متبقي كام في رصيدي؟")).json(), {
+    code: "MEMBER_BALANCE_RESULT", answer: "رصيدك الفردي المتبقي 0."
+  });
+  assert.deepEqual(await (await chat("What is my policy tier?")).json(), {
+    code: "POLICY_TIER_RESULT", answer: "Your policy tier is Synthetic Tier A."
+  });
+  tierName = "Synthetic Tier B";
+  assert.equal((await (await chat("What is the tier of my policy?")).json()).code, "POLICY_TIER_RESULT");
+  assert.deepEqual(await (await chat("فئة وثيقتي إيه؟")).json(), {
+    code: "POLICY_TIER_RESULT", answer: "فئة وثيقتك Synthetic Tier B."
+  });
+  for (const message of ["What is my policy type?", "نوع وثيقتي إيه؟"]) {
+    assert.equal((await (await chat(message)).json()).code, "OUT_OF_SCOPE");
+  }
+  assert.equal(reads.length, 5);
+});
+
+test("Core Web member questions deny invalid bearers, third-party requests and scope overrides", async (t) => {
+  const calls: string[] = [];
+  const { base, headers } = await web(t, async () => Response.json(context), undefined, (path) => calls.push(path));
+  const chat = (body: Record<string, unknown>, auth: Record<string, string>) => fetch(base + "/v1/chat", {
+    method: "POST", headers: auth, body: JSON.stringify(body)
+  });
+  for (const message of ["What is my remaining balance?", "What is my policy tier?"]) {
+    for (const authorization of ["", "Bearer " + memberToken, "Bearer " + "b".repeat(43)]) {
+      assert.equal((await chat({ message }, { ...headers, authorization })).status, 401);
+    }
+    for (const field of ["tenantCode", "memberId", "url"]) {
+      assert.equal((await chat({ message, [field]: "synthetic-other" }, headers)).status, 400);
+    }
+  }
+  assert.equal((await (await chat({ message: "What is my wife's balance?" }, headers)).json()).code, "OUT_OF_SCOPE");
+  assert.equal((await (await chat({ message: "رصيد ابني المتبقي كام؟" }, headers)).json()).code, "OUT_OF_SCOPE");
+  assert.equal((await (await chat({ message: "My balance for member ID 123456789" }, headers)).json()).code, "PRIVATE_INPUT");
+  assert.equal((await fetch(base + "/v1/member-auth/logout", { method: "POST", headers })).status, 200);
+  assert.equal((await chat({ message: "My balance" }, headers)).status, 401);
+  assert.deepEqual(calls, []);
+});
+
+test("Core member questions fail closed on wrong scope, malformed fields and upstream errors", async (t) => {
+  let response = () => Response.json(context);
+  const { base, headers } = await web(t, async (input) => {
+    assert.match(String(input), /\/context$/);
+    return response();
+  });
+  const chat = async (message: string) => {
+    const reply = await fetch(base + "/v1/chat", { method: "POST", headers, body: JSON.stringify({ message }) });
+    return { status: reply.status, ...await reply.json() };
+  };
+  for (const body of [
+    { ...context, tenantCode: "synthetic-other-tenant" },
+    { ...context, memberToken: "AIS-synthetic-other", individualRemainingAmount: 314159 },
+    { ...context, individualRemainingAmount: "314159" },
+    { ...context, individualRemainingAmount: null },
+    { ...context, individualRemainingAmount: undefined }
+  ]) {
+    response = () => Response.json(body);
+    assert.deepEqual(await chat("What is my remaining balance?"), {
+      status: 503, code: "MEMBER_CONTEXT_UNAVAILABLE",
+      answer: "The data is temporarily unavailable. Try again or contact customer service. (Demo data)"
+    });
+  }
+  for (const tierName of [null, undefined]) {
+    response = () => Response.json({ ...context, tierName });
+    const unavailable = await chat("فئة وثيقتي إيه؟");
+    assert.equal(unavailable.status, 200);
+    assert.equal(unavailable.code, "POLICY_TIER_UNAVAILABLE");
+    assert.match(unavailable.answer, /مش متاحة/u);
+    assert.doesNotMatch(unavailable.answer, /35500|35,500|synthetic/i);
+  }
+  for (const body of [{ ...context, tierName: 7 }, { ...context, tierName: "Line 1\nLine 2" },
+    { ...context, tierName: "   " }, { ...context, tenantCode: "synthetic-other-tenant" }]) {
+    response = () => Response.json(body);
+    assert.equal((await chat("What is my policy tier?")).code, "MEMBER_CONTEXT_UNAVAILABLE");
+  }
+  response = () => Response.json({ ...context, individualRemainingAmount: undefined });
+  assert.equal((await chat("What is my policy tier?")).code, "POLICY_TIER_RESULT");
+  response = () => new Response("private upstream detail", { status: 503 });
+  const failed = await chat("What is my policy tier?");
+  assert.equal(failed.status, 503);
+  assert.equal(failed.code, "MEMBER_CONTEXT_UNAVAILABLE");
+  assert.doesNotMatch(failed.answer, /private|Synthetic Tier|35,500/);
+});
+
+test("Core member chat refuses balance release if the verified session expires during the context read", async () => {
+  let reads = 0;
+  const { adapter, expire } = fixture(async () => {
+    reads++;
+    expire();
+    return Response.json(context);
+  });
+  const assistant = new CoverageAssistant(adapter, new DemoKeywordSelector(), undefined, undefined, undefined,
+    new CoreCoverageConversation(adapter));
+  assert.equal((await assistant.answer(localToken, "What is my balance?")).status, 401);
+  assert.equal((await assistant.answer(localToken, "What is my policy tier?")).status, 401);
+  assert.equal(reads, 1);
+});
+
+test("an ambiguous balance follow-up keeps the active Core service or list, while explicit individual balance uses context", async (t) => {
+  const searches: string[] = [];
+  let contextReads = 0;
+  const { base, headers } = await web(t, async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/context")) {
+      contextReads++;
+      return Response.json(context);
+    }
+    const query = url.searchParams.get("query")!;
+    searches.push(query);
+    return lookup(query, [{ ...item, serviceCode: "MRI-A", categorySubLimitRemainingAmount: 825 },
+      { ...item, serviceCode: "MRI-B", serviceName: "MRI with contrast" }]);
+  });
+  const chat = async (message: string) => (await fetch(base + "/v1/chat", {
+    method: "POST", headers, body: JSON.stringify({ message })
+  })).json();
+  assert.equal((await chat("Is MRI covered?")).code, "SERVICE_CHOICES");
+  const ambiguousQuestions = ["What is my remaining balance?", "My remaining balance?", "رصيدي المتبقي كام؟"];
+  for (const question of ambiguousQuestions) assert.equal((await chat(question)).code, "SERVICE_CHOICES");
+  assert.deepEqual(searches, ["MRI"]);
+  assert.equal((await chat("Option 1")).code, "COVERAGE_RESULT");
+  for (const question of ambiguousQuestions) {
+    const followUp = await chat(question);
+    assert.equal(followUp.code, "COVERAGE_RESULT");
+    assert.match(followUp.answer, /(?:Remaining category sublimit:|الحد الفرعي المتبقي للفئة) 825\./u);
+  }
+  assert.equal((await chat("متبقي كام في رصيدي الفردي؟")).code, "MEMBER_BALANCE_RESULT");
+  assert.deepEqual(searches, ["MRI", "MRI-A", "MRI-A", "MRI-A", "MRI-A"]);
+  assert.equal(contextReads, 6);
+});
+
 test("Web rejects missing auth, unknown services, missing costs and identity overrides before Core dispatch", async (t) => {
   let requests = 0;
   const { base, headers } = await web(t, async () => { requests++; return Response.json(coverage); });
@@ -513,6 +670,16 @@ test("ordinary Web composition gates AIS on OTP and isolates concurrent member s
   assert.deepEqual(await a.json(), { individualRemainingAmount: 120 });
   assert.deepEqual(await b.json(), { individualRemainingAmount: 340 });
   assert.deepEqual(await c.json(), { individualRemainingAmount: 560 });
+  const balance = (token: string) => fetch(base + "/v1/chat", {
+    method: "POST", headers: { ...headers(token), "content-type": "application/json" },
+    body: JSON.stringify({ message: "What is my individual remaining balance?" })
+  });
+  const scopedBalances = await Promise.all([tokenA, tokenB, tokenC].map(async (token) => (await balance(token)).json()));
+  assert.deepEqual(scopedBalances.map((reply) => reply.answer), [
+    "Your individual remaining balance is 120.",
+    "Your individual remaining balance is 340.",
+    "Your individual remaining balance is 560."
+  ]);
   assert.equal(staffLogins, 1);
   assert.equal((await fetch(base + "/v1/member-auth/logout", { method: "POST", headers: headers(tokenA) })).status, 200);
   assert.equal((await read(tokenA)).status, 401);

@@ -215,3 +215,17 @@
 
 - Recovered the uncommitted Core diff on Draft PR #27. Fixed typed selection of displayed catalog labels and codes, enforced the earlier validated context expiry, and improved the Web handling of long lists and rejected private input.
 - Verified the complete offline suite, focused Cairo-time Core and conversation tests, strict TypeScript, and fixture browser acceptance at mobile, tablet and desktop widths. Confirmed typed auth responses from live Swagger. Fresh authenticated LAN acceptance is pending for the local operator. [Manual live acceptance](care-plus-core-contract-review.md#manual-live-acceptance)
+
+## 2026-12-05 — Operator Core coverage acceptance
+
+- Recorded the operator's live OTP, MRI and CBC choices and coverage, context switch, Core HTTP 200 reads and browser logout on `96f874b`. Independent upstream revocation evidence was recorded on 6 December. Seven focused logout and gateway tests passed with mocked Core.
+- Deferred broad catalog matches, full-summary benefit follow-ups and Swagger unavailability during the operator run. [Acceptance record and Core evidence requirements](care-plus-core-contract-review.md#operator-acceptance-on-5-december-2026)
+
+## 2026-12-05 — Core member balance and policy tier
+
+- Added bilingual chat answers for individual remaining balance and policy tier via fresh reads of the existing AIS context. Preserved service-bound limit follow-ups and validated only the field requested by each member query.
+- Recorded supported contracts and the outstanding Core dependencies for detailed member and policy data, general sublimits, provider network and claims status. [Expansion report](care-plus-core-tools.md)
+
+## 2026-12-06 — Synthetic Core integration acceptance
+
+- Combined the accepted operator Web coverage journey with an independent upstream AIS revoke and pre-expiry replay check. The upstream check used a separate synthetic session. Live acceptance of the new member tools and production gates remain open. [Acceptance record](care-plus-core-contract-review.md#independent-upstream-acceptance-on-6-december-2026)

@@ -38,6 +38,7 @@ export type ServiceLookup =
 
 export interface CoreMemberBackend extends TpaBackend {
   getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext>;
+  getMemberPolicyTier(session: VerifiedSession, signal?: AbortSignal): Promise<string | null>;
   estimateCategoryCoverage(session: VerifiedSession, estimate: CategoryEstimateRequest, signal?: AbortSignal): Promise<CategoryEstimate>;
   lookupServiceCoverage(session: VerifiedSession, query: string, signal?: AbortSignal, exact?: "exact-code"): Promise<ServiceLookup>;
   revokeSession(sessionToken: string): Promise<void>;
