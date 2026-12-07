@@ -55,7 +55,11 @@ export function createWebDemoServer(
       origin, env.TPA_CORE_STAFF_USERNAME ?? "", env.TPA_CORE_STAFF_PASSWORD ?? "", core?.transport
     );
     const backend = new CoreGatewayAdapter({
-      origin, auth, serviceAuth, transport: core?.transport
+      origin, auth, serviceAuth, transport: core?.transport,
+      optionalCapabilities: {
+        nearestProviders: env.TPA_CORE_ENABLE_NEAREST_PROVIDERS === "true",
+        claimLookup: env.TPA_CORE_ENABLE_CLAIM_LOOKUP === "true"
+      }
     });
     const conversation = new CoreCoverageConversation(backend, (code, error, startedAt) => {
       const reportable = code === "CORE_UNAVAILABLE" || code === "CORE_AUTH_UNAVAILABLE" ||

@@ -1,8 +1,10 @@
 # Current handoff — TPA AI Euro (2026-12-07)
 
-**Care+ Phase 2A** — Nagy reviewed the implementation for Draft PR #27. Use the [consolidated operator runbook](docs/care-plus-phase2a.md) for live synthetic acceptance. Phase 2B can use the documented nearest-provider and single-claim reads. Provider text search and single pre-approval status are optional proposals pending coordination. Recommended model and reasoning effort is GPT-6.2 Sol — High.
+**Care+ Phase 2A** — Closed on the operator's synthetic Web acceptance of `24b3eff` in Draft PR #27. The 15 checks matched the supplied contract examples, and logout returned to identification. OTP succeeded after a single timeout. [Operator evidence and limits](docs/care-plus-phase2a.md#operator-acceptance-record)
 
-**Core tools expansion** — Draft PR #27 adds individual balance and policy tier. The final offline suite passed 281/281 and focused Core tests passed 64/64. The fixture browser verified bilingual balance routing and service continuity. Next, use the approved synthetic operator flow for live acceptance of both new reads. See the [capability matrix and acceptance steps](docs/care-plus-core-tools.md#live-acceptance-for-member-tools). Recommended model and effort for the next contract review is GPT-6.2 Sol — High.
+**Optional Core reads** — GPS nearest providers and single-claim lookup are ready for local review and stay off by default. Move next to Conversational AI orchestration for the already accepted policy and service flows. Add either optional read to a channel only after an explicit product decision. Provider text search and single pre-approval status remain deferred. Recommended model and reasoning effort is GPT-6.2 Sol — High. [Activation and acceptance](docs/care-plus-optional-reads.md)
+
+**Earlier Core tools checkpoint** — Draft PR #27 added individual balance and policy tier. The offline suite passed 281/281 and focused Core tests passed 64/64 at that checkpoint. The fixture browser verified bilingual balance routing and service continuity. The later Phase 2A operator record is linked above. [Earlier capability matrix](docs/care-plus-core-tools.md)
 
 **Core synthetic integration acceptance** — Nagy passed the manual Web coverage journey on 5 December on `96f874b`. On 6 December the .NET engineer independently verified AIS revocation and pre-expiry replay rejection. The upstream check used a separate synthetic session. Production gates remain open. [Sanitized acceptance record](docs/care-plus-core-contract-review.md#independent-upstream-acceptance-on-6-december-2026)
 

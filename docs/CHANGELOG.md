@@ -235,3 +235,8 @@
 - Added scoped bilingual AIS context answers for annual limit, remaining balance, policy tier and number, medical network, membership status, default co-pay, category sub-limits and exclusions.
 - Labeled policy-period balances in EGP and kept pending service choices and active-service follow-ups available through member reads. Directed claims, pre-approvals and provider browsing to the app or member portal.
 - Added a sanitized contract fixture and regression coverage for field isolation, valid zero values, missing data, category exhaustion, explicit exclusions, response scope and cancellation. [Contract mapping and operator runbook](care-plus-phase2a.md)
+
+## 2026-12-07 — Phase 2A operator acceptance and optional reads
+
+- Recorded the 15 operator-reported synthetic Web checks, successful logout and initial OTP timeout observation. [Acceptance evidence and limits](care-plus-phase2a.md#operator-acceptance-record)
+- Prepared GPS nearest-provider and single-claim reads behind independent default-off settings, with no Web, chat or inference registration. [Activation and fixture acceptance](care-plus-optional-reads.md)

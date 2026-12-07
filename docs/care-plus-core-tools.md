@@ -2,6 +2,8 @@
 
 Synthetic member tools checkpoint on the [Draft PR #27](https://github.com/Nagy-API/TPA-AI-Euro/pull/27) checkpoint `96f874b`.
 
+The newer [Phase 2A acceptance record](care-plus-phase2a.md#operator-acceptance-record) and [optional capabilities guide](care-plus-optional-reads.md) record subsequent work.
+
 ## Capability matrix
 
 | Capability | Core evidence | Care+ implementation and dependency |

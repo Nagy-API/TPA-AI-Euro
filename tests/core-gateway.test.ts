@@ -77,17 +77,121 @@ function gatewayTransport(read: typeof fetch, issue = ais, observe?: (path: stri
   };
 }
 
-function fixture(transport: typeof fetch, timeoutMs = 1000, issue = ais) {
+function fixture(transport: typeof fetch, timeoutMs = 1000, issue = ais,
+  optionalCapabilities?: ConstructorParameters<typeof CoreGatewayAdapter>[0]["optionalCapabilities"], observe?: (path: string) => void) {
   let now = Date.now();
   const auth = new SyntheticCoreMemberAuth({
     localToken, verifiedCardNumber, tenantCode, memberKey: "synthetic-gold", tenantKey: "synthetic-tenant",
     expiresAt: now + 10_000
   }, () => now);
   const adapter = new CoreGatewayAdapter({
-    origin: coreOrigin, auth, serviceAuth, transport: gatewayTransport(transport, issue), timeoutMs
+    origin: coreOrigin, auth, serviceAuth, transport: gatewayTransport(transport, issue, observe), timeoutMs, optionalCapabilities
   });
   return { auth, adapter, expire: () => { now += 10_000; } };
 }
+
+const fictionalClaim = "CLM-FIXTURE-17";
+const fictionalProvider = {
+  code: "FIXTURE-PROVIDER", name: "Fictional Clinic", nameAr: "عيادة تجريبية", type: "Clinic", distanceKm: 1.2,
+  isInMemberNetwork: true, providerId: 99, latitude: 2, longitude: 3
+};
+const fictionalClaimStatus = {
+  claimNumber: fictionalClaim, memberToken, status: "UnderReview", claimedAmount: 120,
+  approvedInsurerAmount: null, memberCopayAmount: 0, createdAtUtc: "2026-12-01T00:00:00Z", reviewedAtUtc: null,
+  policyNumber: "FIXTURE-POLICY", serviceDescription: "excluded fixture data"
+};
+
+test("Optional Core reads reject by default before any Core request", async () => {
+  const paths: string[] = [];
+  const { adapter } = fixture(async () => { throw new Error("unexpected read"); }, 1000, ais, undefined, (path) => paths.push(path));
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  await assert.rejects(adapter.findNearestProviders(session, { lat: 2, lng: 3 }), { code: "CAPABILITY_DISABLED" });
+  await assert.rejects(adapter.lookupClaim(session, fictionalClaim), { code: "CAPABILITY_DISABLED" });
+  assert.deepEqual(paths, []);
+});
+
+test("Optional Core provider read validates GPS and network eligibility without enabling claims", async () => {
+  let providers: unknown = [fictionalProvider];
+  const paths: string[] = [];
+  const { adapter, expire } = fixture(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/context")) return Response.json(context);
+    assert.equal(request.method, "GET");
+    assert.equal(url.pathname, `/api/AiGateway/${memberToken}/nearest-providers`);
+    assert.deepEqual(Object.fromEntries(url.searchParams), { lat: "2", lng: "3", type: "Clinic" });
+    return Response.json(providers);
+  }, 1000, ais, { nearestProviders: true }, (path) => paths.push(path));
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  for (const query of [{ lat: 91, lng: 3 }, { lat: 2, lng: Infinity }, { lat: 2, lng: 3, type: "invalid" },
+    { lat: 2, lng: 3, tenantCode: "other" }, { lng: 3 }]) {
+    await assert.rejects(adapter.findNearestProviders(session, query), { code: "INVALID_PROVIDER_QUERY" });
+  }
+  await assert.rejects(adapter.lookupClaim(session, fictionalClaim), { code: "CAPABILITY_DISABLED" });
+  assert.deepEqual(paths, []);
+  const query = { lat: 2, lng: 3, type: "Clinic" };
+  assert.deepEqual(await adapter.findNearestProviders(session, query), [
+    { code: "FIXTURE-PROVIDER", name: "Fictional Clinic", nameAr: "عيادة تجريبية", type: "Clinic", distanceKm: 1.2 }
+  ]);
+  providers = [];
+  assert.deepEqual(await adapter.findNearestProviders(session, query), []);
+  for (const response of [[{ ...fictionalProvider, isInMemberNetwork: false }], [{ ...fictionalProvider, distanceKm: -1 }],
+    [{ ...fictionalProvider, type: "Hospital" }], null]) {
+    providers = response;
+    await assert.rejects(adapter.findNearestProviders(session, query), { code: "INVALID_CORE_RESPONSE" });
+  }
+  expire();
+  const before = paths.length;
+  await assert.rejects(adapter.findNearestProviders(session, query), { code: "VERIFICATION_REQUIRED" });
+  assert.equal(paths.length, before);
+});
+
+test("Optional Core claim read validates ownership and projects only approved facts without enabling GPS", async () => {
+  let respond = () => Response.json(fictionalClaimStatus);
+  let authorizedContext = context;
+  const paths: string[] = [];
+  const { adapter } = fixture(async (input, init) => {
+    const request = new Request(input, init);
+    const pathname = new URL(request.url).pathname;
+    if (pathname.endsWith("/context")) return Response.json(authorizedContext);
+    assert.equal(request.method, "GET");
+    assert.equal(pathname, `/api/AiGateway/${memberToken}/claims/${fictionalClaim}`);
+    return respond();
+  }, 1000, ais, { claimLookup: true }, (path) => paths.push(path));
+  const session = await adapter.resolveSession(localToken);
+  assert.ok(session);
+  await assert.rejects(adapter.findNearestProviders(session, { lat: 2, lng: 3 }), { code: "CAPABILITY_DISABLED" });
+  await assert.rejects(adapter.lookupClaim(session, "not/a/reference"), { code: "INVALID_CLAIM_REFERENCE" });
+  await assert.rejects(adapter.lookupClaim({ ...session }, fictionalClaim), { code: "VERIFICATION_REQUIRED" });
+  assert.equal(paths.length, 0);
+  assert.deepEqual(await adapter.lookupClaim(session, fictionalClaim), {
+    claimNumber: fictionalClaim, status: "UnderReview", claimedAmount: 120, approvedInsurerAmount: null,
+    memberCopayAmount: 0, createdAtUtc: "2026-12-01T00:00:00.000Z", reviewedAtUtc: null
+  });
+  authorizedContext = { ...context, tenantCode: "synthetic-wrong-tenant" };
+  await assert.rejects(adapter.lookupClaim(session, fictionalClaim), { code: "INVALID_CORE_RESPONSE" });
+  assert.ok(paths.at(-1)?.endsWith("/context"));
+  authorizedContext = context;
+  for (const status of [401, 403, 404]) {
+    respond = () => new Response("internal refusal details", { status });
+    await assert.rejects(adapter.lookupClaim(session, fictionalClaim), (error: CoreReadError) =>
+      error.code === "CLAIM_UNAVAILABLE" && error.diagnostic === undefined);
+  }
+  for (const response of [{ ...fictionalClaimStatus, memberToken: "AIS-other" }, { ...fictionalClaimStatus, claimNumber: "CLM-OTHER" },
+    { ...fictionalClaimStatus, status: "Other" }, { ...fictionalClaimStatus, claimedAmount: "120" }]) {
+    respond = () => Response.json(response);
+    await assert.rejects(adapter.lookupClaim(session, fictionalClaim), { code: "INVALID_CORE_RESPONSE" });
+  }
+  const abort = new AbortController();
+  respond = () => { abort.abort(); return Response.json(fictionalClaimStatus); };
+  await assert.rejects(adapter.lookupClaim(session, fictionalClaim, abort.signal), { code: "CORE_CANCELLED" });
+  await adapter.revokeSession(localToken);
+  const before = paths.length;
+  await assert.rejects(adapter.lookupClaim(session, fictionalClaim), { code: "VERIFICATION_REQUIRED" });
+  assert.equal(paths.length, before);
+});
 
 test("Core context and category estimate use the bound grant and disclose only approved facts", async () => {
   const requests: Request[] = [];
@@ -294,6 +398,24 @@ async function web(
   const headers = { authorization: "Bearer " + sessionToken, "content-type": "application/json" };
   return { base, headers };
 }
+
+test("Optional Core reads have no Web routes or chat dispatch even with both adapter capabilities enabled", async (t) => {
+  for (const envOverrides of [{}, { TPA_CORE_ENABLE_NEAREST_PROVIDERS: "true", TPA_CORE_ENABLE_CLAIM_LOOKUP: "true" }]) {
+    const calls: string[] = [];
+    const { base, headers } = await web(t, async () => { throw new Error("unexpected Core request"); },
+      undefined, (path) => calls.push(path), envOverrides);
+    for (const route of ["/v1/member/nearest-providers?lat=2&lng=3", `/v1/member/claims/${fictionalClaim}`]) {
+      assert.equal((await fetch(base + route, { headers })).status, 404);
+    }
+    for (const message of ["Where is the nearest clinic?", "Show my claim history"]) {
+      const response = await fetch(base + "/v1/chat", {
+        method: "POST", headers, body: JSON.stringify({ message })
+      });
+      assert.equal((await response.json()).code, "PORTAL_NAVIGATION");
+    }
+    assert.deepEqual(calls, []);
+  }
+});
 
 test("the Web entry point serves Core facts deterministically without calling inference", async (t) => {
   const { base, headers } = await web(t, async (input) =>

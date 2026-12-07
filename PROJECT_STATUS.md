@@ -4,11 +4,17 @@
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** Care+ Phase 2A is ready for review on Draft PR #27. Authorized live acceptance of the expanded member and policy reads is pending. The accepted synthetic coverage and AIS revocation milestones are recorded below. V0.3 is the baseline on `main`.
+**Current milestone:** Care+ Phase 2A is closed on the operator-reported synthetic Web evidence for `24b3eff`. Two optional Core reads are prepared locally and disabled by default. V0.3 is the baseline on `main`.
 
 ## Care+ Phase 2A member and policy intelligence
 
 The existing AIS context supplies bilingual individual annual limit, remaining balance, policy tier and number, network, member status, default co-pay, category amounts and policy exclusions. Money is displayed in EGP. Typed projection and local rendering limit each response to its purpose. Policy reads preserve pending choices and the active service. Claims, pre-approvals and provider browsing use portal guidance. [Contract mapping, verification and live acceptance](docs/care-plus-phase2a.md)
+
+The operator reported that all 15 conversational checks matched the supplied contract examples and logout returned the UI to identification. OTP succeeded after an initial `CORE_TIMEOUT` at 5006 ms with no upstream HTTP status. The timeout is a reliability observation. Independent fresh Core comparison, live exhausted-balance behavior and a new upstream revocation replay are unverified for this run. [Operator evidence](docs/care-plus-phase2a.md#operator-acceptance-record)
+
+## Optional Core reads
+
+GPS nearest-provider discovery and single-claim status are server-only reads behind independent, default-off configuration. Neither is registered in Web routes, chat or LLM tools. Provider text search and single pre-approval status remain deferred. Full listings and directory browsing belong to the application. [Configuration, acceptance and orchestration handoff](docs/care-plus-optional-reads.md)
 
 ## Care+ Core tools expansion
 

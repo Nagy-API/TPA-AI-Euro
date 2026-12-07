@@ -6,6 +6,8 @@ import {
 } from "../ports/core-member.ts";
 import { isRecord } from "../record-validation.ts";
 import { awaitCore, coreDeadline, coreOrigin, parseCoreUtc, requestCore } from "./core-http.ts";
+import { CLAIM_STATUSES, PROVIDER_TYPES, type ClaimStatus, type CoreOptionalCapabilities, type CoreOptionalReads,
+  type NearbyProvider, type ProviderType } from "../ports/core-optional-reads.ts";
 
 const AIS_TTL_MINUTES = 5;
 const CORE_SERVICE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -133,17 +135,77 @@ function serviceCoverage(value: unknown, elapsedMs: number): ServiceCoverage {
   };
 }
 
-export class CoreGatewayAdapter implements CoreMemberBackend {
+function coordinate(value: unknown, limit: number): value is number {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit;
+}
+
+function providerQuery(value: unknown): { params: URLSearchParams; type: ProviderType | undefined } {
+  if (!isRecord(value) || Object.keys(value).some((key) => key !== "lat" && key !== "lng" && key !== "type") ||
+      !Object.hasOwn(value, "lat") || !Object.hasOwn(value, "lng") || !coordinate(value.lat, 90) || !coordinate(value.lng, 180)) {
+    throw new CoreReadError("INVALID_PROVIDER_QUERY");
+  }
+  const params = new URLSearchParams({ lat: String(value.lat), lng: String(value.lng) });
+  const type = PROVIDER_TYPES.find((candidate) => candidate === value.type);
+  if (value.type !== undefined && type === undefined) throw new CoreReadError("INVALID_PROVIDER_QUERY");
+  if (type !== undefined) params.set("type", type);
+  return { params, type };
+}
+
+function nearbyProviders(value: unknown, requestedType: ProviderType | undefined, elapsedMs: number): readonly NearbyProvider[] {
+  const step = "nearest-providers";
+  if (!Array.isArray(value)) throw invalidResponse(step, "not-array", elapsedMs);
+  const label = (input: unknown, field: string) => {
+    if (input === null) return null;
+    if (typeof input !== "string" || !input.trim() || input.length > 160 || /[\p{Cc}\p{Cf}]/u.test(input)) {
+      throw invalidResponse(step, "field:" + field, elapsedMs);
+    }
+    return input.trim();
+  };
+  return value.map((value: unknown) => {
+    const item = record(value, step, elapsedMs);
+    if (item.isInMemberNetwork !== true) throw invalidResponse(step, "network-mismatch", elapsedMs);
+    const type = item.type === null ? null : PROVIDER_TYPES.find((candidate) => candidate === item.type);
+    if (type === undefined || (requestedType !== undefined && type !== requestedType)) {
+      throw invalidResponse(step, "field:type", elapsedMs);
+    }
+    return {
+      code: label(item.code, "code"), name: label(item.name, "name"), nameAr: label(item.nameAr, "nameAr"), type,
+      distanceKm: amount(item.distanceKm, Number.MAX_VALUE, step, "field:distanceKm", elapsedMs)
+    };
+  });
+}
+
+function claimStatus(value: unknown, number: string, memberToken: string, elapsedMs: number): ClaimStatus {
+  const step = "claim-lookup";
+  const item = record(value, step, elapsedMs);
+  if (item.memberToken !== memberToken) throw invalidResponse(step, "token-mismatch", elapsedMs);
+  if (item.claimNumber !== number) throw invalidResponse(step, "claim-mismatch", elapsedMs);
+  const status = item.status === null ? null : CLAIM_STATUSES.find((candidate) => candidate === item.status);
+  if (status === undefined) throw invalidResponse(step, "field:status", elapsedMs);
+  return {
+    claimNumber: number, status,
+    claimedAmount: amount(item.claimedAmount, Number.MAX_VALUE, step, "field:claimedAmount", elapsedMs),
+    approvedInsurerAmount: nullableAmount(item.approvedInsurerAmount, step, "field:approvedInsurerAmount", elapsedMs),
+    memberCopayAmount: nullableAmount(item.memberCopayAmount, step, "field:memberCopayAmount", elapsedMs),
+    createdAtUtc: new Date(date(item.createdAtUtc, step, "field:createdAtUtc", elapsedMs)).toISOString(),
+    reviewedAtUtc: item.reviewedAtUtc === null ? null : new Date(date(item.reviewedAtUtc, step, "field:reviewedAtUtc", elapsedMs)).toISOString()
+  };
+}
+
+export class CoreGatewayAdapter implements CoreMemberBackend, CoreOptionalReads {
   readonly #origin: string;
   readonly #auth: CoreMemberAuth;
   readonly #serviceAuth: CoreServiceAuth;
   readonly #transport: typeof fetch;
   readonly #timeoutMs: number;
+  readonly #nearestProvidersEnabled: boolean;
+  readonly #claimLookupEnabled: boolean;
   readonly #sessions = new WeakMap<VerifiedSession, AisSlot>();
   readonly #revocations = new WeakMap<VerifiedSession, Promise<void>>();
 
-  constructor({ origin, auth, serviceAuth, transport = fetch, timeoutMs = 5000 }: {
+  constructor({ origin, auth, serviceAuth, transport = fetch, timeoutMs = 5000, optionalCapabilities }: {
     origin: string; auth: CoreMemberAuth; serviceAuth: CoreServiceAuth; transport?: typeof fetch; timeoutMs?: number;
+    optionalCapabilities?: CoreOptionalCapabilities;
   }) {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) throw new Error("CORE_CONFIG_REJECTED");
     this.#origin = coreOrigin(origin);
@@ -151,6 +213,8 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
     this.#serviceAuth = serviceAuth;
     this.#transport = transport;
     this.#timeoutMs = timeoutMs;
+    this.#nearestProvidersEnabled = optionalCapabilities?.nearestProviders === true;
+    this.#claimLookupEnabled = optionalCapabilities?.claimLookup === true;
   }
 
   async resolveSession(localToken: string): Promise<VerifiedSession | null> {
@@ -192,6 +256,22 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
 
   async getCoverage(_session: VerifiedSession, _serviceCode: ServiceCode): Promise<Coverage> {
     throw new CoreReadError("UNSUPPORTED_SERVICE");
+  }
+
+  async findNearestProviders(session: VerifiedSession, input: unknown, signal?: AbortSignal): Promise<readonly NearbyProvider[]> {
+    if (!this.#nearestProvidersEnabled) throw new CoreReadError("CAPABILITY_DISABLED");
+    const { params, type } = providerQuery(input);
+    return this.#read(session, "nearest-providers", "/nearest-providers?" + params, undefined, signal,
+      (value, _ais, _grant, elapsedMs) => nearbyProviders(value, type, elapsedMs));
+  }
+
+  async lookupClaim(session: VerifiedSession, claimNumber: unknown, signal?: AbortSignal): Promise<ClaimStatus> {
+    if (!this.#claimLookupEnabled) throw new CoreReadError("CAPABILITY_DISABLED");
+    if (typeof claimNumber !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(claimNumber)) {
+      throw new CoreReadError("INVALID_CLAIM_REFERENCE");
+    }
+    return this.#read(session, "claim-lookup", "/claims/" + encodeURIComponent(claimNumber), undefined, signal,
+      (value, ais, _grant, elapsedMs) => claimStatus(value, claimNumber, ais.token, elapsedMs));
   }
 
   async getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext> {
@@ -294,9 +374,12 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
     ensureOpen();
     const response = await requestCore(this.#transport, this.#origin, "/api/AiGateway" + path, body, jwt, signal, step);
     if (response.status === 200) return { value: response.value, elapsedMs: response.elapsedMs };
+    if (response.status === 401 || response.status === 403) this.#serviceAuth.invalidate(jwt);
+    if (step === "claim-lookup" && [401, 403, 404].includes(response.status)) {
+      throw new CoreReadError("CLAIM_UNAVAILABLE");
+    }
     const denied = path === "/session/revoke" ? "CORE_UNAVAILABLE" : "VERIFICATION_REQUIRED";
     if (response.status === 401 || response.status === 403) {
-      this.#serviceAuth.invalidate(jwt);
       throw new CoreReadError(denied, { step, upstreamStatus: response.status, elapsedMs: response.elapsedMs, reason: "http-status" });
     }
     throw new CoreReadError(response.status === 404 ? denied : "CORE_UNAVAILABLE", {

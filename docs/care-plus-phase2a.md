@@ -39,7 +39,13 @@ npm run docs:check
 git diff --check
 ```
 
-The local fixture browser used the ordinary Web entry point and an injected fictional transport. It exercised OTP, bilingual policy answers, mobile choices, keyboard selection, active-service follow-ups, portal guidance and logout at 390×640, 768×900 and 1440×900. The live operator checks below are pending.
+The local fixture browser used the ordinary Web entry point and an injected fictional transport. It exercised OTP, bilingual policy answers, mobile choices, keyboard selection, active-service follow-ups, portal guidance and logout at 390×640, 768×900 and 1440×900.
+
+## Operator acceptance record
+
+The operator completed the live synthetic Web journey on `24b3effea231eae21ed02ea4cd451e790eb9b64d`. All 15 conversational checks returned expected results matching the supplied contract examples. The checks covered annual limit, remaining balance, tier, policy number, network, member status, default co-pay, dental and optical sub-limits, exclusions and portal navigation. Logout succeeded and returned the UI to the identification form.
+
+OTP succeeded after an initial `CORE_TIMEOUT` at 5006 ms with no upstream HTTP status. This is a reliability observation from one attempt. Its cause and reproducibility are unestablished. This run leaves independent fresh Core comparison, live exhausted-balance testing and a new upstream revocation replay unverified.
 
 ## Consolidated live acceptance runbook
 
@@ -118,6 +124,6 @@ Have the operator confirm a fresh context read for each focused member question,
 
 Click **تسجيل الخروج** and expect the identification form to return and the chat transcript to clear. If logout reports an unconfirmed result, use the Web retry and verify release through the usual operator process. Close the tab and stop the Web process with `Ctrl+C`. Retain the sanitized acceptance record and leave the existing protected mapping in place. The previous coverage and upstream revocation acceptance records apply to those paths. [Existing upstream revocation acceptance](care-plus-core-contract-review.md#independent-upstream-acceptance-on-6-december-2026)
 
-## Phase 2B handoff
+## Optional capabilities and orchestration
 
-The supplied OpenAPI already documents `GET /api/AiGateway/{memberToken}/nearest-providers` and `GET /api/AiGateway/{memberToken}/claims/{claimNumber}`. Phase 2B can start by reviewing these existing reads, including provider network scope and claim ownership. Provider text search and single pre-approval status are optional proposals pending coordination with Core. No request for either addition has been sent. Recommended model and reasoning effort is **GPT-6.2 Sol — High**.
+The next milestone is Conversational AI orchestration for the accepted member policy and service flows. The existing OpenAPI supports two separate optional reads. [Capability configuration, acceptance and transition](care-plus-optional-reads.md)

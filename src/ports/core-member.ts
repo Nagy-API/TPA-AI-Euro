@@ -79,6 +79,8 @@ export type CoreDiagnosticStep =
   | "context"
   | "service-lookup"
   | "category-estimate"
+  | "nearest-providers"
+  | "claim-lookup"
   | "ais-revoke"
   | "otp-request"
   | "otp-verify"
@@ -121,7 +123,8 @@ export interface CoreServiceAuth {
 
 export type CoreReadCode = "VERIFICATION_REQUIRED" | "INVALID_ESTIMATE" | "UNSUPPORTED_SERVICE" |
   "CORE_UNAVAILABLE" | "INVALID_CORE_RESPONSE" | "CORE_TIMEOUT" | "CORE_CANCELLED" | "CORE_AUTH_UNAVAILABLE" |
-  "INVALID_AUTH_REQUEST" | "CORE_AUTH_RATE_LIMITED";
+  "INVALID_AUTH_REQUEST" | "CORE_AUTH_RATE_LIMITED" | "CAPABILITY_DISABLED" | "INVALID_PROVIDER_QUERY" |
+  "INVALID_CLAIM_REFERENCE" | "CLAIM_UNAVAILABLE";
 
 export class CoreReadError extends Error {
   declare readonly code: CoreReadCode;
