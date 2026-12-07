@@ -1,8 +1,8 @@
 import type { Coverage, ServiceCode, VerifiedSession } from "../contracts.ts";
 import {
-  CoreReadError, parseCategoryEstimate, type CategoryEstimate, type CategoryEstimateRequest, type CoreDiagnosticStep,
+  CoreReadError, isBenefitCategory, MEMBER_STATUSES, parseCategoryEstimate, type CategoryEstimate, type CategoryEstimateRequest, type CoreDiagnosticStep,
   type CoreMemberAuth, type CoreMemberBackend, type CoreMemberGrant, type CoreServiceAuth, type MemberContext,
-  type CatalogService, type ServiceCoverage, type ServiceLookup
+  type MemberPolicyFacts, type MemberPolicyField, type MemberSubLimit, type CatalogService, type ServiceCoverage, type ServiceLookup
 } from "../ports/core-member.ts";
 import { isRecord } from "../record-validation.ts";
 import { awaitCore, coreDeadline, coreOrigin, parseCoreUtc, requestCore } from "./core-http.ts";
@@ -53,9 +53,56 @@ function scopedContext(value: unknown, ais: AisSession, expectedTenant: string, 
   return { context, expiresAt: contextExpiry };
 }
 
-function individualBalance(context: Record<string, unknown>, elapsedMs: number): number {
-  return amount(context.individualRemainingAmount, Number.MAX_VALUE, "context", "field:individualRemainingAmount", elapsedMs);
+function individualBalance(value: unknown, elapsedMs: number): number {
+  return amount(value, Number.MAX_VALUE, "context", "field:individualRemainingAmount", elapsedMs);
 }
+
+function contextText(value: unknown, field: string, elapsedMs: number, maxLength = 120): string {
+  if (typeof value !== "string" || !value.trim() || value.length > maxLength || /[\p{Cc}\p{Cf}]/u.test(value)) {
+    throw invalidResponse("context", "field:" + field, elapsedMs);
+  }
+  return value.trim();
+}
+
+function memberSubLimits(value: unknown, elapsedMs: number): readonly MemberSubLimit[] {
+  if (!Array.isArray(value)) throw invalidResponse("context", "field:subLimits", elapsedMs);
+  const categories = new Set<MemberSubLimit["category"]>();
+  return value.map((row) => {
+    const item = record(row, "context", elapsedMs);
+    const { category } = item;
+    if (!isBenefitCategory(category) || categories.has(category)) {
+      throw invalidResponse("context", "field:subLimits.category", elapsedMs);
+    }
+    categories.add(category);
+    amount(item.copayPercent, 100, "context", "field:subLimits.copayPercent", elapsedMs);
+    return {
+      category,
+      subLimitAmount: amount(item.subLimitAmount, Number.MAX_VALUE, "context", "field:subLimits.subLimitAmount", elapsedMs),
+      usedAmount: amount(item.usedAmount, Number.MAX_VALUE, "context", "field:subLimits.usedAmount", elapsedMs),
+      remainingAmount: amount(item.remainingAmount, Number.MAX_VALUE, "context", "field:subLimits.remainingAmount", elapsedMs),
+      isExcluded: flag(item.isExcluded, "context", "field:subLimits.isExcluded", elapsedMs)
+    };
+  });
+}
+
+const memberPolicyParsers: { [F in MemberPolicyField]: (value: unknown, elapsedMs: number) => MemberPolicyFacts[F] } = {
+  status: (value, elapsedMs) => {
+    const status = MEMBER_STATUSES.find((candidate) => candidate === value);
+    if (!status) throw invalidResponse("context", "field:status", elapsedMs);
+    return status;
+  },
+  policyNumber: (value, elapsedMs) => contextText(value, "policyNumber", elapsedMs),
+  tierName: (value, elapsedMs) => contextText(value, "tierName", elapsedMs),
+  networkName: (value, elapsedMs) => contextText(value, "networkName", elapsedMs),
+  individualAnnualLimit: (value, elapsedMs) => amount(value, Number.MAX_VALUE, "context", "field:individualAnnualLimit", elapsedMs),
+  individualRemainingAmount: individualBalance,
+  defaultCopayPercent: (value, elapsedMs) => amount(value, 100, "context", "field:defaultCopayPercent", elapsedMs),
+  subLimits: memberSubLimits,
+  policyExclusions: (value, elapsedMs) => {
+    if (!Array.isArray(value)) throw invalidResponse("context", "field:policyExclusions", elapsedMs);
+    return value.map((item) => contextText(item, "policyExclusions.item", elapsedMs, 240));
+  }
+};
 
 function catalogService(value: unknown, elapsedMs: number): CatalogService {
   const step: CoreDiagnosticStep = "service-lookup";
@@ -149,18 +196,16 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
 
   async getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext> {
     return this.#readMemberContext(session, signal, (context, elapsedMs) => ({
-      individualRemainingAmount: individualBalance(context, elapsedMs)
+      individualRemainingAmount: individualBalance(context.individualRemainingAmount, elapsedMs)
     }));
   }
 
-  async getMemberPolicyTier(session: VerifiedSession, signal?: AbortSignal): Promise<string | null> {
+  async getMemberPolicyFact<F extends MemberPolicyField>(
+    session: VerifiedSession, field: F, signal?: AbortSignal
+  ): Promise<MemberPolicyFacts[F] | null> {
     return this.#readMemberContext(session, signal, (context, elapsedMs) => {
-      const tierName = context.tierName;
-      if (tierName === null || tierName === undefined) return null;
-      if (typeof tierName !== "string" || !tierName.trim() || tierName.length > 120 || /[\p{Cc}\p{Cf}]/u.test(tierName)) {
-        throw invalidResponse("context", "field:tierName", elapsedMs);
-      }
-      return tierName.trim();
+      const value = context[field];
+      return value === null || value === undefined ? null : memberPolicyParsers[field](value, elapsedMs);
     });
   }
 
@@ -380,7 +425,7 @@ export class CoreGatewayAdapter implements CoreMemberBackend {
           ensureActive();
           ensureOpen();
           const { context, expiresAt: contextExpiry } = scopedContext(response.value, active, grant.tenantCode, response.elapsedMs);
-          individualBalance(context, response.elapsedMs);
+          individualBalance(context.individualRemainingAmount, response.elapsedMs);
           boundContextExpiry(contextExpiry);
         }
         const response = await send(step, path, body);

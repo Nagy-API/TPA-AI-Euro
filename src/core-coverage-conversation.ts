@@ -5,9 +5,10 @@ import type { VerifiedSession } from "./contracts.ts";
 import { isCoverageFollowUp } from "./coverage-conversation.ts";
 import {
   asksDefinition, blocksConversationLookup, boundedBenefitFollowUp, hasPrivateCoverageInput, inspectServiceSubject,
-  isThirdPartyCoverage, nonCoveragePurpose, normalizeArabic
+  isThirdPartyCoverage, nonCoveragePurpose
 } from "./coverage-input.ts";
-import { renderIndividualBalance, renderPolicyTier, renderServiceCoverage } from "./core-member-replies.ts";
+import { memberQuestion, type MemberQuestion } from "./core-member-questions.ts";
+import { renderMemberSubLimit, renderPolicyFact, renderPortalNavigation, renderServiceCoverage } from "./core-member-replies.ts";
 import { replyCopy, type ReplyLocale } from "./reply-locale.ts";
 
 const TOPIC_TTL_MS = 120_000;
@@ -71,33 +72,6 @@ function lookupQuery(message: string): string | undefined {
   return subject;
 }
 
-type MemberQuestion = "balance" | "unqualified-balance" | "tier";
-const INDIVIDUAL_BALANCE_SCOPE = /\b(?:individual|insurance)\b|(?<!\p{L})(?:الفردي|التاميني|التامين)(?!\p{L})/iu;
-const BALANCE_QUESTIONS = [
-  /^(?:(?:what(?:'s| is)|show me|check|how much is|how much is left in) )?my (?:(?:individual|insurance) )?(?:remaining |current )?balance$/iu,
-  /^(?:how much (?:insurance )?balance do i have left|how much do i have left in my (?:insurance )?balance)$/iu,
-  /^(?:رصيدي(?: الفردي| التاميني)?(?: المتبقي)?|رصيد التامين بتاعي|الرصيد الفردي المتبقي)(?: كام| قد ايه)?$/u,
-  /^(?:متبقي كام في|كام متبقي في|كم تبقى من) رصيدي(?: الفردي| التاميني)?$/u
-];
-const TIER_QUESTIONS = [
-  /^(?:(?:what(?:'s| is)|show me|check) )?my (?:policy|insurance|plan) tier$/iu,
-  /^what(?:'s| is) the tier of my (?:policy|insurance plan)$/iu,
-  /^(?:what tier am i on|what tier do i have)$/iu,
-  /^فئ[هة] (?:وثيقتي|تاميني)(?: ايه| ايش)?$/u,
-  /^ايه فئ[هة] (?:وثيقتي|تاميني)$/u
-];
-
-function memberQuestion(message: string): MemberQuestion | undefined {
-  // Whole-turn matching keeps service-specific, mixed and third-party turns out of these reads.
-  const text = normalizeArabic(message).replace(/’/gu, "'").replace(/[؟?!.]+$/gu, "").trim()
-    .replace(/\s+/gu, " ").replace(/^(?:طب |طيب |ممكن |عايز اعرف |عاوز اعرف )/u, "")
-    .replace(/(?: لو سمحت| please)$/iu, "");
-  if (BALANCE_QUESTIONS.some((pattern) => pattern.test(text))) {
-    return INDIVIDUAL_BALANCE_SCOPE.test(text) ? "balance" : "unqualified-balance";
-  }
-  if (TIER_QUESTIONS.some((pattern) => pattern.test(text))) return "tier";
-}
-
 export class CoreCoverageConversation {
   readonly #states = new WeakMap<VerifiedSession, State>();
   readonly #backend: CoreMemberBackend;
@@ -131,21 +105,27 @@ export class CoreCoverageConversation {
     }
     const choices = state?.kind === "choices" ? state.choices : undefined;
     const exactNames = choices && choiceSetId === undefined ? namedChoices(choices, normalizedSelection(message)) : [];
-    if (!exactNames.length && hasPrivateCoverageInput(message)) {
+    const purpose = nonCoveragePurpose(message);
+    const memberRead: MemberQuestion | undefined = choiceSetId === undefined && !exactNames.length
+      ? memberQuestion(message) ?? (purpose === "nearest-branch" ? { kind: "navigation", section: "providers" } : undefined)
+      : undefined;
+    // The bounded policy-number question contains a private label but supplies no identifier.
+    const asksForPolicyNumber = memberRead?.kind === "fact" && memberRead.field === "policyNumber" && !/[\p{Cc}\p{Cf}]/u.test(message);
+    if (!exactNames.length && !asksForPolicyNumber && hasPrivateCoverageInput(message)) {
       this.clear(session);
       return { status: 400, code: "PRIVATE_INPUT", answer: replyCopy.privateInput[locale] };
     }
-    const purpose = nonCoveragePurpose(message);
-    const memberRead = choiceSetId === undefined && !exactNames.length ? memberQuestion(message) : undefined;
     if (isThirdPartyCoverage(message) || blocksConversationLookup(message) || asksDefinition(message) ||
-        purpose && (purpose !== "policy-tier" || memberRead !== "tier")) {
+        purpose && !(purpose === "policy-tier" && memberRead?.kind === "fact" && memberRead.field === "tierName") &&
+        !(purpose === "nearest-branch" && memberRead?.kind === "navigation")) {
       this.clear(session);
       return { status: 200, code: "OUT_OF_SCOPE", answer: replyCopy.outOfScope[locale] };
     }
     // An ambiguous remaining-balance question can refer to the active service or pending choices.
-    const contextualBalance = memberRead === "unqualified-balance" && state !== undefined;
+    const contextualBalance = memberRead?.kind === "unqualified-balance" && state !== undefined;
     if (memberRead && !contextualBalance) {
-      return this.#answerMemberQuestion(session, localToken, memberRead, locale, signal);
+      const result = await this.#answerMemberQuestion(session, localToken, memberRead, locale, signal);
+      return choices && choices.expiresAt > Date.now() && result.status !== 401 ? { ...result, choices } : result;
     }
 
     const stale = (): AssistantReply => ({
@@ -205,19 +185,24 @@ export class CoreCoverageConversation {
   async #answerMemberQuestion(
     session: VerifiedSession, localToken: string, question: MemberQuestion, locale: ReplyLocale, signal?: AbortSignal
   ): Promise<AssistantReply> {
-    this.clear(session);
+    if (question.kind === "navigation") return { status: 200, ...renderPortalNavigation(question.section, locale) };
+    if (question.kind === "policy-validity") return {
+      status: 200, code: "POLICY_VALIDITY_UNAVAILABLE", answer: locale === "en"
+        ? "Policy validity is unavailable here. Check your policy details in the member portal."
+        : "حالة سريان الوثيقة مش متاحة هنا. راجع تفاصيل الوثيقة في بوابة الأعضاء."
+    };
+    if (question.kind === "category" && !question.category) return { status: 200, ...renderMemberSubLimit(question, null, locale) };
     const startedAt = performance.now();
     try {
-      if (question !== "tier") {
-        const { individualRemainingAmount } = await this.#backend.getMemberContext(session, signal);
+      if (question.kind === "category") {
+        const limits = await this.#backend.getMemberPolicyFact(session, "subLimits", signal);
         ensureReplySession(session, await this.#backend.resolveSession(localToken), "context", signal);
-        return { status: 200, code: "MEMBER_BALANCE_RESULT", answer: renderIndividualBalance(individualRemainingAmount, locale) };
+        return { status: 200, ...renderMemberSubLimit(question, limits, locale) };
       }
-      const tier = await this.#backend.getMemberPolicyTier(session, signal);
+      const field = question.kind === "fact" ? question.field : "individualRemainingAmount";
+      const value = await this.#backend.getMemberPolicyFact(session, field, signal);
       ensureReplySession(session, await this.#backend.resolveSession(localToken), "context", signal);
-      return tier === null
-        ? { status: 200, code: "POLICY_TIER_UNAVAILABLE", answer: replyCopy.tier[locale] }
-        : { status: 200, code: "POLICY_TIER_RESULT", answer: renderPolicyTier(tier, locale) };
+      return { status: 200, ...renderPolicyFact(field, value, locale) };
     } catch (error) {
       return this.#readFailure(error, startedAt, locale, "MEMBER_CONTEXT_UNAVAILABLE");
     }

@@ -1,4 +1,6 @@
-# Current handoff — TPA AI Euro (2026-12-06)
+# Current handoff — TPA AI Euro (2026-12-07)
+
+**Care+ Phase 2A** — Nagy reviewed the implementation for Draft PR #27. Use the [consolidated operator runbook](docs/care-plus-phase2a.md) for live synthetic acceptance. Phase 2B can use the documented nearest-provider and single-claim reads. Provider text search and single pre-approval status are optional proposals pending coordination. Recommended model and reasoning effort is GPT-6.2 Sol — High.
 
 **Core tools expansion** — Draft PR #27 adds individual balance and policy tier. The final offline suite passed 281/281 and focused Core tests passed 64/64. The fixture browser verified bilingual balance routing and service continuity. Next, use the approved synthetic operator flow for live acceptance of both new reads. See the [capability matrix and acceptance steps](docs/care-plus-core-tools.md#live-acceptance-for-member-tools). Recommended model and effort for the next contract review is GPT-6.2 Sol — High.
 

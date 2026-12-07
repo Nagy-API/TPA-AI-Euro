@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { createWebDemoServer } from "../src/bootstrap/web-demo.ts";
 import { CoreGatewayAdapter } from "../src/infrastructure/core-gateway.ts";
 import { CoreStaffLogin } from "../src/infrastructure/core-staff-login.ts";
 import { SyntheticCoreMemberAuth } from "../src/infrastructure/synthetic-core-member-auth.ts";
-import { CoreReadError } from "../src/ports/core-member.ts";
+import { CoreReadError, type MemberPolicyFacts, type MemberSubLimit } from "../src/ports/core-member.ts";
 import { CoreCoverageConversation } from "../src/core-coverage-conversation.ts";
 import { CoverageAssistant } from "../src/coverage-assistant.ts";
 import { DemoKeywordSelector } from "../src/demo-selector.ts";
@@ -54,6 +55,8 @@ const coverage = {
   automatedSummary: "unreviewed fixture"
 };
 const estimate = { benefitCategory: "Radiology", estimatedCost: 1500 } as const;
+const phase2aContext = JSON.parse(readFileSync(new URL("./fixtures/core-phase2a-context.v1.json", import.meta.url), "utf8")) as
+  Omit<MemberPolicyFacts, "subLimits"> & { subLimits: readonly (MemberSubLimit & { copayPercent: number })[] };
 
 function gatewayTransport(read: typeof fetch, issue = ais, observe?: (path: string) => void): typeof fetch {
   return async (input, init) => {
@@ -306,7 +309,7 @@ test("the Web entry point serves Core facts deterministically without calling in
   const reply = await result.json();
   assert.deepEqual(reply, {
     code: "CATEGORY_COVERAGE_ESTIMATE",
-    answer: "Radiology category estimate for the supplied cost of 1,500. Eligible: yes. Covered at category level: yes. Prior approval required: yes. Copay: 10%. Member share: 150. Insurer share: 1,350. Individual balance before estimate: 35,500. Service-specific coverage remains unconfirmed."
+    answer: "Radiology category estimate for the supplied cost of 1,500 EGP. Eligible: yes. Covered at category level: yes. Prior approval required: yes. Copay: 10%. Member share: 150 EGP. Insurer share: 1,350 EGP. Individual remaining balance for the annual policy period before estimate: 35,500 EGP. No separate category sublimit applies. Service-specific coverage remains unconfirmed."
   });
   const afterEstimate = await fetch(base + "/v1/member/context", { headers });
   assert.equal(afterEstimate.status, 200);
@@ -335,11 +338,11 @@ test("Core Web chat reads only the requested balance or policy tier with a fresh
   const englishBalance = await chat("How much is left in my insurance balance?");
   assert.equal(englishBalance.status, 200);
   assert.deepEqual(await englishBalance.json(), {
-    code: "MEMBER_BALANCE_RESULT", answer: "Your individual remaining balance is 35,500.25."
+    code: "MEMBER_BALANCE_RESULT", answer: "Your individual remaining balance for the annual policy period is 35,500.25 EGP."
   });
   balance = 0;
   assert.deepEqual(await (await chat("متبقي كام في رصيدي؟")).json(), {
-    code: "MEMBER_BALANCE_RESULT", answer: "رصيدك الفردي المتبقي 0."
+    code: "MEMBER_BALANCE_RESULT", answer: "رصيدك الفردي المتبقي خلال مدة الوثيقة السنوية 0 جنيه مصري."
   });
   assert.deepEqual(await (await chat("What is my policy tier?")).json(), {
     code: "POLICY_TIER_RESULT", answer: "Your policy tier is Synthetic Tier A."
@@ -355,13 +358,142 @@ test("Core Web chat reads only the requested balance or policy tier with a fresh
   assert.equal(reads.length, 5);
 });
 
+test("Phase 2A answers scoped bilingual member and policy questions without releasing adjacent fields", async () => {
+  const requests: string[] = [];
+  const { adapter } = fixture(async (input, init) => {
+    const request = new Request(input, init);
+    requests.push(request.method + " " + new URL(request.url).pathname);
+    return Response.json({ ...context, ...phase2aContext, cardNumber: "hidden-card", fullName: "hidden-name",
+      companyAggregatePoolRemaining: 99999, internalNotes: "hidden-notes" });
+  });
+  const assistant = new CoverageAssistant(adapter, new DemoKeywordSelector(), undefined, undefined, undefined,
+    new CoreCoverageConversation(adapter));
+  const questions: [string, RegExp, RegExp?][] = [
+    ["What is my individual annual limit?", /annual limit.*62,000 EGP/i, /31,450|15%/],
+    ["الحد السنوي الفردي بتاعي كام؟", /الحد السنوي الفردي.*62,000 جنيه مصري/u, /31,450/],
+    ["How much is left in my insurance balance?", /annual policy period.*31,450.25 EGP/i, /62,000/],
+    ["What's my policy number?", /SYNTHETIC-PLAN-A/, /Synthetic Tier/],
+    ["رقم وثيقتي إيه؟", /رقم وثيقتك.*SYNTHETIC-PLAN-A/u],
+    ["What is my medical network?", /Synthetic Network/, /SYNTHETIC-PLAN-A/],
+    ["اسم الشبكة الطبية إيه؟", /الشبكة الطبية.*Synthetic Network/u],
+    ["What is my membership status?", /membership status.*active/i, /policy.*active|session.*active/i],
+    ["حالة عضويتي إيه؟", /حالة عضويتك.*نشطة/u],
+    ["What is my default co-pay?", /policy.*default co-pay.*15%/i, /25%/],
+    ["نسبة التحمل الافتراضية كام؟", /التحمل الافتراضية.*15%/u, /25%/],
+    ["What are my policy exclusions?", /Synthetic exclusion A.*Synthetic exclusion B/s, /SYNTHETIC-PLAN-A/],
+    ["إيه استثناءات وثيقتي؟", /استثناءات وثيقتك.*Synthetic exclusion A/su],
+    ["What is my dental sub-limit?", /Dental.*4,100 EGP/s, /600 EGP|3,500|31,450/],
+    ["How much have I used of my dental sub-limit?", /Dental.*600 EGP/s, /4,100|3,500/],
+    ["المتبقي من الحد الفرعي للأسنان كام؟", /الأسنان.*3,500 جنيه مصري/su, /4,100|600 EGP/],
+    ["تفاصيل الحد الفرعي للأسنان؟", /4,100 جنيه مصري.*600 جنيه مصري.*3,500 جنيه مصري/u],
+    ["What's left of my optical sub-limit?", /covered.*exhausted.*0 EGP/is, /excluded/i],
+    ["What is my cosmetic sub-limit?", /explicitly excluded/i, /0 EGP/],
+    ["Is cosmetic excluded from my policy?", /explicitly excluded/i, /0 EGP/],
+    ["Are cosmetic procedures excluded?", /explicitly excluded/i, /0 EGP/],
+    ["Is optical excluded?", /covered.*exhausted.*0 EGP/i],
+    ["هل الأسنان مستثناة؟", /الأسنان.*ضمن الفئات المدرجة/u, /4,100|3,500/]
+  ];
+  for (const [message, expected, forbidden] of questions) {
+    const reply = await assistant.answer(localToken, message);
+    assert.equal(reply.status, 200, message);
+    assert.match(reply.answer, expected, message);
+    if (forbidden) assert.doesNotMatch(reply.answer, forbidden, message);
+    assert.doesNotMatch(JSON.stringify(reply), /hidden-|99,999|99999|AIS-synthetic|synthetic-tenant/);
+  }
+  assert.equal(requests.length, questions.length);
+  assert.ok(requests.every((request) => request === "GET /api/AiGateway/" + memberToken + "/context"));
+});
+
+test("Phase 2A distinguishes missing, empty, unknown, malformed and zero policy values", async () => {
+  let body: Record<string, unknown> = { ...context, ...phase2aContext };
+  let reads = 0;
+  const { adapter } = fixture(async () => {
+    reads++;
+    return Response.json(body);
+  });
+  const assistant = new CoverageAssistant(adapter, new DemoKeywordSelector(), undefined, undefined, undefined,
+    new CoreCoverageConversation(adapter));
+  const chat = (message: string) => assistant.answer(localToken, message);
+  assert.equal((await chat("What is my aquatic therapy sub-limit?")).code, "MEMBER_CATEGORY_UNKNOWN");
+  assert.equal((await chat("Is my policy active?")).code, "POLICY_VALIDITY_UNAVAILABLE");
+  assert.equal((await chat("Policy status?")).code, "POLICY_VALIDITY_UNAVAILABLE");
+  assert.equal((await chat("My policy number is SYNTHETIC-12345")).code, "PRIVATE_INPUT");
+  assert.equal((await chat("Show me my wife's policy number")).code, "PRIVATE_INPUT");
+  assert.equal(reads, 0);
+  assert.match((await chat("What is my radiology sub-limit?")).answer, /no sub-limit information/i);
+  for (const value of [undefined, null]) {
+    body = { ...context, ...phase2aContext, subLimits: value, policyExclusions: value,
+      individualRemainingAmount: value, individualAnnualLimit: value, defaultCopayPercent: value };
+    for (const message of ["What is my dental sub-limit?", "What are my policy exclusions?", "What is my remaining balance?",
+      "What is my individual annual limit?", "What is my default co-pay?"]) {
+      assert.match((await chat(message)).answer, /unavailable/i, message);
+    }
+  }
+  body = { ...context, ...phase2aContext, subLimits: [], policyExclusions: [], defaultCopayPercent: 0 };
+  assert.match((await chat("What is my dental sub-limit?")).answer, /no configured category-specific sub-limits/i);
+  assert.match((await chat("What are my policy exclusions?")).answer, /no exclusions listed/i);
+  assert.match((await chat("What is my default co-pay?")).answer, /0%/);
+  for (const subLimits of [{}, [{ category: "Dental", remainingAmount: "0" }],
+    [{ ...phase2aContext.subLimits[0], remainingAmount: -1 }], [phase2aContext.subLimits[0], phase2aContext.subLimits[0]]]) {
+    body = { ...context, subLimits };
+    assert.equal((await chat("What is my dental sub-limit?")).status, 503);
+  }
+  body = { ...context, policyExclusions: ["private line\nraw content"] };
+  assert.equal((await chat("What are my policy exclusions?")).status, 503);
+  body = { ...context, ...phase2aContext, defaultCopayPercent: 101 };
+  assert.equal((await chat("What is my default co-pay?")).status, 503);
+  assert.equal((await chat("What is my policy number?")).status, 200);
+});
+
+test("Phase 2A routes lists to the portal without reads, URLs or state changes", async () => {
+  let reads = 0;
+  const { adapter } = fixture(async () => { reads++; return Response.json(context); });
+  const assistant = new CoverageAssistant(adapter, new DemoKeywordSelector(), undefined, undefined, undefined,
+    new CoreCoverageConversation(adapter));
+  for (const message of ["Show all my claims", "Filter my claims by date", "Show my claim history", "عايز قائمة الموافقات المسبقة",
+    "Show my preapproval history", "Find the nearest hospital", "Provider directory", "Show all hospitals", "Show me in-network providers",
+    "Which hospitals are in my network?", "Where can I get an MRI?"]) {
+    const response = await assistant.answer(localToken, message);
+    assert.equal(response.code, "PORTAL_NAVIGATION", message);
+    assert.match(response.answer, /portal|بوابة/u);
+    assert.doesNotMatch(response.answer, /https?:|SYNTHETIC/i);
+  }
+  assert.equal(reads, 0);
+});
+
+test("Phase 2A suppresses policy facts on foreign context, upstream revocation and cancellation", async () => {
+  let response = () => Response.json({ ...context, ...phase2aContext });
+  const { adapter } = fixture(async () => response());
+  const assistant = new CoverageAssistant(adapter, new DemoKeywordSelector(), undefined, undefined, undefined,
+    new CoreCoverageConversation(adapter));
+  const message = "What are my policy exclusions?";
+  for (const wrongScope of [{ tenantCode: "foreign-tenant" }, { memberToken: "AIS-foreign-member" }]) {
+    response = () => Response.json({ ...context, ...phase2aContext, ...wrongScope });
+    const reply = await assistant.answer(localToken, message);
+    assert.equal(reply.status, 503);
+    assert.doesNotMatch(reply.answer, /foreign|exclusion/i);
+  }
+  response = () => new Response("private upstream revocation detail", { status: 401 });
+  const revoked = await assistant.answer(localToken, message);
+  assert.equal(revoked.status, 401);
+  assert.doesNotMatch(revoked.answer, /private|exclusion/i);
+  const controller = new AbortController();
+  response = () => {
+    controller.abort();
+    return Response.json({ ...context, ...phase2aContext });
+  };
+  const cancelled = await assistant.answer(localToken, message, controller.signal);
+  assert.equal(cancelled.code, "CHAT_TIMEOUT");
+  assert.doesNotMatch(cancelled.answer, /exclusion/i);
+});
+
 test("Core Web member questions deny invalid bearers, third-party requests and scope overrides", async (t) => {
   const calls: string[] = [];
   const { base, headers } = await web(t, async () => Response.json(context), undefined, (path) => calls.push(path));
   const chat = (body: Record<string, unknown>, auth: Record<string, string>) => fetch(base + "/v1/chat", {
     method: "POST", headers: auth, body: JSON.stringify(body)
   });
-  for (const message of ["What is my remaining balance?", "What is my policy tier?"]) {
+  for (const message of ["What is my remaining balance?", "What is my policy tier?", "What is my policy number?", "What is my dental sub-limit?"]) {
     for (const authorization of ["", "Bearer " + memberToken, "Bearer " + "b".repeat(43)]) {
       assert.equal((await chat({ message }, { ...headers, authorization })).status, 401);
     }
@@ -390,9 +522,7 @@ test("Core member questions fail closed on wrong scope, malformed fields and ups
   for (const body of [
     { ...context, tenantCode: "synthetic-other-tenant" },
     { ...context, memberToken: "AIS-synthetic-other", individualRemainingAmount: 314159 },
-    { ...context, individualRemainingAmount: "314159" },
-    { ...context, individualRemainingAmount: null },
-    { ...context, individualRemainingAmount: undefined }
+    { ...context, individualRemainingAmount: "314159" }
   ]) {
     response = () => Response.json(body);
     assert.deepEqual(await chat("What is my remaining balance?"), {
@@ -453,7 +583,11 @@ test("an ambiguous balance follow-up keeps the active Core service or list, whil
   const chat = async (message: string) => (await fetch(base + "/v1/chat", {
     method: "POST", headers, body: JSON.stringify({ message })
   })).json();
-  assert.equal((await chat("Is MRI covered?")).code, "SERVICE_CHOICES");
+  const pending = await chat("Is MRI covered?");
+  assert.equal(pending.code, "SERVICE_CHOICES");
+  const annual = await chat("What is my individual annual limit?");
+  assert.match(annual.answer, /77,777 EGP/);
+  assert.deepEqual(annual.choices, pending.choices);
   const ambiguousQuestions = ["What is my remaining balance?", "My remaining balance?", "رصيدي المتبقي كام؟"];
   for (const question of ambiguousQuestions) assert.equal((await chat(question)).code, "SERVICE_CHOICES");
   assert.deepEqual(searches, ["MRI"]);
@@ -461,11 +595,14 @@ test("an ambiguous balance follow-up keeps the active Core service or list, whil
   for (const question of ambiguousQuestions) {
     const followUp = await chat(question);
     assert.equal(followUp.code, "COVERAGE_RESULT");
-    assert.match(followUp.answer, /(?:Remaining category sublimit:|الحد الفرعي المتبقي للفئة) 825\./u);
+    assert.match(followUp.answer, /(?:Remaining category sublimit: 825 EGP|الحد الفرعي المتبقي للفئة 825 جنيه مصري)\./u);
   }
   assert.equal((await chat("متبقي كام في رصيدي الفردي؟")).code, "MEMBER_BALANCE_RESULT");
-  assert.deepEqual(searches, ["MRI", "MRI-A", "MRI-A", "MRI-A", "MRI-A"]);
-  assert.equal(contextReads, 6);
+  const serviceFollowUp = await chat("What is my remaining balance?");
+  assert.equal(serviceFollowUp.code, "COVERAGE_RESULT");
+  assert.match(serviceFollowUp.answer, /Remaining category sublimit: 825 EGP/u);
+  assert.deepEqual(searches, ["MRI", "MRI-A", "MRI-A", "MRI-A", "MRI-A", "MRI-A"]);
+  assert.equal(contextReads, 8);
 });
 
 test("Web rejects missing auth, unknown services, missing costs and identity overrides before Core dispatch", async (t) => {
@@ -527,7 +664,7 @@ test("rendering preserves tiny positive amounts and a zero sublimit", async (t) 
   assert.equal(response.status, 200);
   const reply = await response.json();
   assert.match(reply.answer, /supplied cost of 1e-22/);
-  assert.match(reply.answer, /Sublimit before estimate: 0\./);
+  assert.match(reply.answer, /Sublimit before estimate: 0 EGP\./);
 });
 
 test("Core Web mode requires a synthetic development grant and a private origin", () => {
@@ -676,9 +813,9 @@ test("ordinary Web composition gates AIS on OTP and isolates concurrent member s
   });
   const scopedBalances = await Promise.all([tokenA, tokenB, tokenC].map(async (token) => (await balance(token)).json()));
   assert.deepEqual(scopedBalances.map((reply) => reply.answer), [
-    "Your individual remaining balance is 120.",
-    "Your individual remaining balance is 340.",
-    "Your individual remaining balance is 560."
+    "Your individual remaining balance for the annual policy period is 120 EGP.",
+    "Your individual remaining balance for the annual policy period is 340 EGP.",
+    "Your individual remaining balance for the annual policy period is 560 EGP."
   ]);
   assert.equal(staffLogins, 1);
   assert.equal((await fetch(base + "/v1/member-auth/logout", { method: "POST", headers: headers(tokenA) })).status, 200);
@@ -1100,21 +1237,21 @@ test("Web chat retrieves Arabic and English services and refreshes the verified 
   }
   const first = await chat("هل الرنين المغناطيسي مغطى؟");
   assert.equal(first.code, "COVERAGE_RESULT");
-  assert.match(first.answer, /نسبة التحمل 10%/);
+  assert.match(first.answer, /نسبة تحمل الخدمة 10%/);
   assert.match(first.answer, /موافقة مسبقة مطلوبة/);
-  assert.doesNotMatch(first.answer, /الحد الفرعي/);
+  assert.match(first.answer, /مفيش حد فرعي منفصل للفئة دي/);
   const followUp = await chat("وطب نسبة التحمل كام؟");
-  assert.match(followUp.answer, /نسبة التحمل 20%/);
+  assert.match(followUp.answer, /نسبة تحمل الخدمة 20%/);
   const englishMri = await chat("Is MRI covered?");
   assert.equal(englishMri.code, "COVERAGE_RESULT");
   assert.match(englishMri.answer, /Prior approval is required/);
   const arabicCbc = await chat("هل صورة الدم الكاملة مغطاة؟");
   assert.equal(arabicCbc.code, "COVERAGE_RESULT");
-  assert.match(arabicCbc.answer, /صورة الدم الكاملة.*نسبة التحمل 0%/);
-  assert.match(arabicCbc.answer, /الحد الفرعي المتبقي للفئة 0\./);
+  assert.match(arabicCbc.answer, /صورة الدم الكاملة.*نسبة تحمل الخدمة 0%/);
+  assert.match(arabicCbc.answer, /الحد الفرعي المتبقي للفئة 0 جنيه مصري\./);
   const cbc = await chat("Is CBC covered?");
-  assert.match(cbc.answer, /Complete blood count.*Copay: 0%/);
-  assert.match(cbc.answer, /Remaining category sublimit: 1,200\./);
+  assert.match(cbc.answer, /Complete blood count.*Service copay: 0%/);
+  assert.match(cbc.answer, /Remaining category sublimit: 1,200 EGP\./);
   assert.doesNotMatch(cbc.answer, /private-policy|unreviewed|880/i);
   assert.deepEqual(calls, ["الرنين المغناطيسي", "MRI", "MRI", "صورة الدم الكاملة", "CBC"]);
   assert.equal(paths.filter((path) => path === "/api/AiGateway/session").length, 1);
@@ -1141,7 +1278,7 @@ test("Web chat resolves an explicit catalog code among broader matches and refre
     assert.equal(response.status, 200);
     const reply = await response.json();
     assert.equal(reply.code, "COVERAGE_RESULT");
-    assert.match(reply.answer, new RegExp(`Head scan.*Copay: ${expectedCopay}%`));
+    assert.match(reply.answer, new RegExp(`Head scan.*Service copay: ${expectedCopay}%`));
     assert.doesNotMatch(reply.answer, /Other scan|41%/);
   }
   assert.deepEqual(queries, ["scan-head", "SCAN-HEAD"]);

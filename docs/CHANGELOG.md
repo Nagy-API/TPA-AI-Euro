@@ -229,3 +229,9 @@
 ## 2026-12-06 — Synthetic Core integration acceptance
 
 - Combined the accepted operator Web coverage journey with an independent upstream AIS revoke and pre-expiry replay check. The upstream check used a separate synthetic session. Live acceptance of the new member tools and production gates remain open. [Acceptance record](care-plus-core-contract-review.md#independent-upstream-acceptance-on-6-december-2026)
+
+## 2026-12-07 — Care+ Phase 2A member and policy intelligence
+
+- Added scoped bilingual AIS context answers for annual limit, remaining balance, policy tier and number, medical network, membership status, default co-pay, category sub-limits and exclusions.
+- Labeled policy-period balances in EGP and kept pending service choices and active-service follow-ups available through member reads. Directed claims, pre-approvals and provider browsing to the app or member portal.
+- Added a sanitized contract fixture and regression coverage for field isolation, valid zero values, missing data, category exhaustion, explicit exclusions, response scope and cancellation. [Contract mapping and operator runbook](care-plus-phase2a.md)

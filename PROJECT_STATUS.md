@@ -1,10 +1,14 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-12-06
+**Updated:** 2026-12-07
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** Live synthetic coverage integration acceptance combines the operator Web journey on `96f874b` and an independent Core revocation check. The new balance and tier tools passed offline and fixture browser checks. Live acceptance for those tools and production approval remain open. V0.3 is the baseline on `main`.
+**Current milestone:** Care+ Phase 2A is ready for review on Draft PR #27. Authorized live acceptance of the expanded member and policy reads is pending. The accepted synthetic coverage and AIS revocation milestones are recorded below. V0.3 is the baseline on `main`.
+
+## Care+ Phase 2A member and policy intelligence
+
+The existing AIS context supplies bilingual individual annual limit, remaining balance, policy tier and number, network, member status, default co-pay, category amounts and policy exclusions. Money is displayed in EGP. Typed projection and local rendering limit each response to its purpose. Policy reads preserve pending choices and the active service. Claims, pre-approvals and provider browsing use portal guidance. [Contract mapping, verification and live acceptance](docs/care-plus-phase2a.md)
 
 ## Care+ Core tools expansion
 

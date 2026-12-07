@@ -291,7 +291,6 @@ ask.addEventListener("submit", (event) => {
 
 function sendQuestion(message, choiceSetId, displayMessage = message) {
   if (pending || !hasActiveSession()) return;
-  clearChoices();
   void runRequest("جاري الاستعلام عن التغطية…", async (signal) => {
     const reply = await post("/v1/chat", { message, choiceSetId }, signal, session.token);
     if (signal.aborted) return;
@@ -301,6 +300,7 @@ function sendQuestion(message, choiceSetId, displayMessage = message) {
       else endSession();
       return;
     }
+    clearChoices();
     if (reply.status === 400 && reply.data.code === "PRIVATE_INPUT" && typeof reply.data.answer === "string") {
       question.value = "";
       error.textContent = reply.data.answer;
@@ -308,11 +308,12 @@ function sendQuestion(message, choiceSetId, displayMessage = message) {
     }
     if (reply.status !== 200 || typeof reply.data.answer !== "string") {
       error.textContent = "تعذّر الاستعلام عن التغطية دلوقتي. جرّب إرسال السؤال تاني.";
+      if (reply.data.choices && messages.lastElementChild) appendChoices(messages.lastElementChild, reply.data.choices);
       return;
     }
     appendMessage("member", displayMessage);
     const response = appendMessage("demo", reply.data.answer);
-    if (reply.data.code === "SERVICE_CHOICES") appendChoices(response, reply.data.choices);
+    if (reply.data.choices) appendChoices(response, reply.data.choices);
     question.value = "";
   }, failure, chatTimeoutMs);
 }

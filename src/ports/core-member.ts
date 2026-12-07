@@ -6,9 +6,34 @@ const BENEFIT_CATEGORIES = [
   "Optical", "Maternity", "ChronicAndPreExisting", "Medications", "CosmeticExclusion"
 ] as const;
 
-type BenefitCategory = (typeof BENEFIT_CATEGORIES)[number];
+export type BenefitCategory = (typeof BENEFIT_CATEGORIES)[number];
+export function isBenefitCategory(value: unknown): value is BenefitCategory {
+  return BENEFIT_CATEGORIES.some((category) => category === value);
+}
+
 export type CategoryEstimateRequest = Readonly<{ benefitCategory: BenefitCategory; estimatedCost: number }>;
 export type MemberContext = Readonly<{ individualRemainingAmount: number }>;
+export const MEMBER_STATUSES = ["Active", "Suspended", "Expired", "Cancelled"] as const;
+export type MemberStatus = (typeof MEMBER_STATUSES)[number];
+export type MemberSubLimit = Readonly<{
+  category: BenefitCategory;
+  subLimitAmount: number;
+  usedAmount: number;
+  remainingAmount: number;
+  isExcluded: boolean;
+}>;
+export type MemberPolicyFacts = Readonly<{
+  status: MemberStatus;
+  policyNumber: string;
+  tierName: string;
+  networkName: string;
+  individualAnnualLimit: number;
+  individualRemainingAmount: number;
+  defaultCopayPercent: number;
+  subLimits: readonly MemberSubLimit[];
+  policyExclusions: readonly string[];
+}>;
+export type MemberPolicyField = keyof MemberPolicyFacts;
 export type CategoryEstimate = CategoryEstimateRequest & Readonly<{
   isEligible: boolean;
   isCovered: boolean;
@@ -38,7 +63,7 @@ export type ServiceLookup =
 
 export interface CoreMemberBackend extends TpaBackend {
   getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext>;
-  getMemberPolicyTier(session: VerifiedSession, signal?: AbortSignal): Promise<string | null>;
+  getMemberPolicyFact<F extends MemberPolicyField>(session: VerifiedSession, field: F, signal?: AbortSignal): Promise<MemberPolicyFacts[F] | null>;
   estimateCategoryCoverage(session: VerifiedSession, estimate: CategoryEstimateRequest, signal?: AbortSignal): Promise<CategoryEstimate>;
   lookupServiceCoverage(session: VerifiedSession, query: string, signal?: AbortSignal, exact?: "exact-code"): Promise<ServiceLookup>;
   revokeSession(sessionToken: string): Promise<void>;
@@ -131,9 +156,9 @@ export function coreDiagnosticEvent(
 export function parseCategoryEstimate(value: unknown): CategoryEstimateRequest {
   if (!isRecord(value) || Object.keys(value).length !== 2 ||
       !Object.hasOwn(value, "benefitCategory") || !Object.hasOwn(value, "estimatedCost") ||
-      !BENEFIT_CATEGORIES.some((category) => category === value.benefitCategory) ||
+      !isBenefitCategory(value.benefitCategory) ||
       typeof value.estimatedCost !== "number" || !Number.isFinite(value.estimatedCost) || value.estimatedCost <= 0) {
     throw new CoreReadError("INVALID_ESTIMATE");
   }
-  return { benefitCategory: value.benefitCategory as BenefitCategory, estimatedCost: value.estimatedCost };
+  return { benefitCategory: value.benefitCategory, estimatedCost: value.estimatedCost };
 }
