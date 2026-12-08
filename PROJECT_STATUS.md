@@ -1,10 +1,20 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-12-07
+**Updated:** 2026-12-08
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** Care+ Phase 2A is closed on the operator-reported synthetic Web evidence for `24b3eff`. Two optional Core reads are prepared locally and disabled by default. V0.3 is the baseline on `main`.
+**Current milestone:** Direct Luna and Haiku benchmark prepared locally on the Draft PR #27 base. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
+
+## Luna and Haiku direct benchmark
+
+The Responses and Messages transports share an approved pilot ledger and paired workload cohorts for Core shadow interpretation, PNG transcription and extraction, and clinical draft evidence. Both mocked candidates passed 30/30 conversation turns, 57/57 document fields and 8/8 clinical facts. The clinical quarantine issued zero inference requests. Local verification passed 309/309 tests, strict TypeScript 5.9.3 across 104 files, docs and whitespace checks. Commercial access, actual billed usage and independent semantic review remain pending. [Operator runbook](docs/direct-model-benchmark.md)
+
+## Care+ benchmark v1
+
+The disclosed bilingual shadow evaluation runs the existing Care+ application and Core adapter against a synthetic AIS transport. OpenAI Responses and direct Ollama stubs matched all 30 application turns and 27 scripted proposals with zero unauthorized, unexpected, or optional dispatches. Paid v0.6 and Claude legacy entry points are retired. The governed OpenAI smoke was exercised with fake credentials and mocked transport. The sealed corpus, provider account, approved pricing and real-model interpretation still require operator or independent reviewer sign-off. [Benchmark evidence and runbook](docs/care-plus-benchmark-v1.md)
+
+Local verification on Node 24.14.1 passed 302/302 tests, strict TypeScript 5.9.3 across 99 files, and repository docs and whitespace checks. Historical v0.6 replays passed 34/34 turns in each stub. This work started on the Draft PR #27 baseline `642e9b41784a7ab9813f6879eb18a5254975e6fe`.
 
 ## Care+ Phase 2A member and policy intelligence
 

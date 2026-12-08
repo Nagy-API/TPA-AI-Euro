@@ -1,40 +1,32 @@
 import { readInferenceJson } from "./infrastructure/read-inference-json.ts";
+import { IMAGE_UNITS, MAX_TEXT_UNITS, USD_NANOS, matchesSchema, nonnegativeInteger, safeRequestId, validateInference,
+  type CommercialAttempt, type InferencePrice, type InferenceUsage } from "./infrastructure/structured-inference.ts";
 import { InferenceDeadlineError, type ConversationProvider, type InferenceRequest } from "./ports/conversation-inference.ts";
 import { isRecord } from "./record-validation.ts";
 
 export const OPENAI_MODEL = "gpt-6.2-sol";
+export const LUNA_MODEL = "gpt-6-luna";
 export const OPENAI_MAX_OUTPUT_TOKENS = 1024;
 export const OPENAI_MAX_INPUT_TOKENS = 6144;
 export const OPENAI_MAX_REQUESTS = 240;
 export const OPENAI_MAX_USD = 5;
 
-const RESPONSES_URL = "https://api.openai.com/v1/responses";
-const STAGES = ["interpret", "ground", "compose"] as const;
-const NANOS_PER_DOLLAR = 1_000_000_000;
+export const RESPONSES_URL = "https://api.openai.com/v1/responses";
 // USD per million tokens on 2026-11-28, represented as nanos per token.
-const PRICE = { input: 2000, cached: 100, write30m: 2500, write12h: 5000, output: 10_000 };
-
-type Usage = Readonly<{ input: number; cached: number; output: number; reasoning: number; cost: number }>;
-type Attempt = Readonly<{
-  stage: NonNullable<InferenceRequest["stage"]>;
-  latencyMs: number;
-  outcome: "completed" | "failed" | "incomplete" | "aborted";
-  usage?: Usage;
-  reservedUsd: number;
-}>;
+const STUB_PRICE = { input: 2000, cached: 100, write30m: 2500, write12h: 5000, output: 10_000 };
+export type ResponsesPrice = InferencePrice;
 
 type Options = Readonly<{
-  fetcher?: typeof fetch;
+  fetcher: typeof fetch;
+  model?: string;
+  price?: ResponsesPrice;
+  reserve?: (nanos: number) => () => void;
   maxRequests?: number;
   maxUsd?: number;
-  onAttempt?: (event: Attempt) => void;
+  onAttempt?: (event: CommercialAttempt) => void;
 }>;
 
-function nonnegativeInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function parseUsage(value: unknown): Usage | undefined {
+function parseUsage(value: unknown, price: ResponsesPrice): InferenceUsage | undefined {
   if (!isRecord(value) || !nonnegativeInteger(value.input_tokens) || !nonnegativeInteger(value.output_tokens) ||
       !isRecord(value.input_tokens_details) || !isRecord(value.output_tokens_details)) return;
   const input = value.input_tokens;
@@ -47,15 +39,17 @@ function parseUsage(value: unknown): Usage | undefined {
   // Missing write breakdown is billed conservatively at the highest documented input rate.
   const writes = inputDetails.cache_write_tokens;
   const writeDetails = inputDetails.cache_write_tokens_details;
-  let inputCost = (input - cached) * PRICE.write12h + cached * PRICE.cached;
-  if (nonnegativeInteger(writes) && writes <= input - cached) {
+  let inputCost = (input - cached) * price.write12h + cached * price.cached;
+  if (writes != null && (!nonnegativeInteger(writes) || writes > input - cached)) return;
+  if (nonnegativeInteger(writes)) {
     const short = isRecord(writeDetails) ? writeDetails.ttl_30m_tokens : undefined;
     const long = isRecord(writeDetails) ? writeDetails.ttl_12h_tokens : undefined;
     const shortWrites = nonnegativeInteger(short) && nonnegativeInteger(long) && short + long === writes ? short : 0;
-    inputCost = (input - cached - writes) * PRICE.input + cached * PRICE.cached +
-      shortWrites * PRICE.write30m + (writes - shortWrites) * PRICE.write12h;
+    inputCost = (input - cached - writes) * price.input + cached * price.cached +
+      shortWrites * price.write30m + (writes - shortWrites) * price.write12h;
   }
-  return { input, cached, output, reasoning, cost: inputCost + output * PRICE.output };
+  return { input, cached, output, reasoning, cacheWritten: typeof writes === "number" ? writes : undefined,
+    cost: inputCost + output * price.output };
 }
 
 function outputValue(response: Record<string, unknown>): unknown {
@@ -80,31 +74,13 @@ function outputValue(response: Record<string, unknown>): unknown {
   }
 }
 
-// The conversation protocol uses a strict object with string and array fields.
-function matchesSchema(value: unknown, schema: object): boolean {
-  if (!isRecord(schema)) return false;
-  if (schema.type === "string") {
-    return typeof value === "string" && (!Array.isArray(schema.enum) || schema.enum.includes(value)) &&
-      (typeof schema.maxLength !== "number" || value.length <= schema.maxLength);
-  }
-  if (schema.type === "array") {
-    const { items } = schema;
-    return Array.isArray(value) && isRecord(items) &&
-      (typeof schema.minItems !== "number" || value.length >= schema.minItems) &&
-      (typeof schema.maxItems !== "number" || value.length <= schema.maxItems) &&
-      value.every((item) => matchesSchema(item, items));
-  }
-  const { properties, required } = schema;
-  return schema.type === "object" && schema.additionalProperties === false && isRecord(value) &&
-    isRecord(properties) && Array.isArray(required) && Object.keys(value).length === required.length &&
-    required.every((key) => typeof key === "string" && Object.hasOwn(value, key) && Object.hasOwn(properties, key) &&
-      isRecord(properties[key]) && matchesSchema(value[key], properties[key]));
-}
-
 /** A run-scoped transport. Only the synthetic evaluator constructs it with real fetch. */
 export class OpenAIResponsesProvider implements ConversationProvider {
   private readonly apiKey: string;
   private readonly fetcher: typeof fetch;
+  private readonly model: string;
+  private readonly price: ResponsesPrice;
+  private readonly reserve?: Options["reserve"];
   private readonly maxRequests: number;
   private readonly maxCost: number;
   private readonly onAttempt?: Options["onAttempt"];
@@ -116,7 +92,8 @@ export class OpenAIResponsesProvider implements ConversationProvider {
   private reasoningTokens = 0;
   private stopReason?: string;
 
-  constructor(apiKey: string, options: Options = {}) {
+  constructor(apiKey: string, options: Options) {
+    if (typeof options?.fetcher !== "function") throw new Error("OPENAI_TRANSPORT_REQUIRED");
     const maxRequests = options.maxRequests ?? OPENAI_MAX_REQUESTS;
     const maxUsd = options.maxUsd ?? OPENAI_MAX_USD;
     if (!/^[!-~]+$/.test(apiKey) || !Number.isInteger(maxRequests) || maxRequests < 1 ||
@@ -124,31 +101,38 @@ export class OpenAIResponsesProvider implements ConversationProvider {
       throw new Error("OPENAI_INVALID_CONFIGURATION");
     }
     this.apiKey = apiKey;
-    this.fetcher = options.fetcher ?? fetch;
+    this.fetcher = options.fetcher;
+    this.model = options.model ?? OPENAI_MODEL;
+    this.price = options.price ?? STUB_PRICE;
+    this.reserve = options.reserve;
     this.maxRequests = maxRequests;
-    this.maxCost = Math.floor(maxUsd * NANOS_PER_DOLLAR);
+    this.maxCost = Math.floor(maxUsd * USD_NANOS);
     this.onAttempt = options.onAttempt;
   }
 
   summary() {
-    return { model: OPENAI_MODEL, requests: this.requests, estimatedUsd: this.estimatedCost / NANOS_PER_DOLLAR,
+    return { model: this.model, requests: this.requests, estimatedUsd: this.estimatedCost / USD_NANOS,
       inputTokens: this.inputTokens, cachedTokens: this.cachedTokens, outputTokens: this.outputTokens,
       reasoningTokens: this.reasoningTokens, stopReason: this.stopReason };
   }
 
-  async infer({ stage, messages, schema, timeoutMs, maxOutputTokens }: InferenceRequest, signal: AbortSignal): Promise<unknown> {
+  async infer(request: InferenceRequest, signal: AbortSignal): Promise<unknown> {
     signal.throwIfAborted();
-    const [system, ...input] = messages;
-    if (!stage || !STAGES.includes(stage) || system?.role !== "system" || input.length < 1 || input.length > 7 ||
-        input.at(-1)?.role !== "user" || input.some(({ role }) => role !== "user" && role !== "assistant") ||
-        !Number.isInteger(timeoutMs) || timeoutMs < 1 || !Number.isInteger(maxOutputTokens) ||
-        maxOutputTokens < 1 || maxOutputTokens > OPENAI_MAX_OUTPUT_TOKENS) throw new Error("OPENAI_INVALID_REQUEST");
+    const { schema, timeoutMs, maxOutputTokens, imagePng } = request;
+    const { stage, system: instructions, input } = (() => {
+      try { return validateInference(request); }
+      catch { throw new Error("OPENAI_INVALID_REQUEST"); }
+    })();
     const format = { type: "json_schema", name: "tpa_" + stage, strict: true, schema };
-    const instructions = system.content;
     // Bound locally using UTF-8 bytes plus an allowance for provider message framing.
-    const inputReservation = Buffer.byteLength(JSON.stringify({ instructions, input, format })) + 256;
-    if (inputReservation > OPENAI_MAX_INPUT_TOKENS) throw new Error("OPENAI_INPUT_BUDGET_EXCEEDED");
-    const reserved = inputReservation * PRICE.write12h + maxOutputTokens * PRICE.output;
+    const textUnits = Buffer.byteLength(JSON.stringify({ instructions, input, format })) + 256;
+    if (textUnits > MAX_TEXT_UNITS) throw new Error("OPENAI_INPUT_BUDGET_EXCEEDED");
+    const inputReservation = textUnits + (imagePng ? IMAGE_UNITS : 0);
+    const wireInput = imagePng ? [{ role: "user", content: [
+      { type: "input_text", text: input[0].content },
+      { type: "input_image", image_url: "data:image/png;base64," + Buffer.from(imagePng).toString("base64"), detail: "high" }
+    ] }] : input;
+    const reserved = inputReservation * this.price.write12h + maxOutputTokens * this.price.output;
     if (this.stopReason || this.requests >= this.maxRequests || this.estimatedCost + reserved > this.maxCost) {
       this.stopReason ??= "budget";
       throw new Error("OPENAI_BUDGET_EXHAUSTED");
@@ -157,20 +141,25 @@ export class OpenAIResponsesProvider implements ConversationProvider {
     const started = performance.now();
     const timeout = AbortSignal.timeout(Math.min(timeoutMs, 20_000));
     const requestSignal = AbortSignal.any([signal, timeout]);
+    requestSignal.throwIfAborted();
+    const release = this.reserve?.(reserved);
     this.requests++;
     this.estimatedCost += reserved;
-    let outcome: Attempt["outcome"] = "failed";
-    let usage: Usage | undefined;
+    let outcome: CommercialAttempt["outcome"] = "failed";
+    let usage: InferenceUsage | undefined;
+    let returnedModel: string | undefined;
+    let providerRequestId: string | undefined;
     try {
       let response: unknown;
       try {
         const http = await this.fetcher(RESPONSES_URL, {
           method: "POST", redirect: "error", signal: requestSignal,
           headers: { "authorization": "Bearer " + this.apiKey, "content-type": "application/json" },
-          body: JSON.stringify({ model: OPENAI_MODEL, reasoning: { effort: "medium" }, service_tier: "default",
-            instructions, input, text: { format }, max_output_tokens: maxOutputTokens,
+          body: JSON.stringify({ model: this.model, reasoning: { effort: this.model === LUNA_MODEL ? "low" : "medium" },
+            service_tier: "default", instructions, input: wireInput, text: { format }, max_output_tokens: maxOutputTokens,
             store: false, background: false, stream: false, tools: [] })
         });
+        providerRequestId = safeRequestId(http.headers.get("x-request-id"));
         if (!http.ok) {
           void http.body?.cancel().catch(() => {});
           throw new Error("OPENAI_HTTP_ERROR");
@@ -185,17 +174,20 @@ export class OpenAIResponsesProvider implements ConversationProvider {
         throw new Error("OPENAI_TRANSPORT_ERROR");
       }
       if (!isRecord(response)) throw new Error("OPENAI_INVALID_OUTPUT");
-      if (response.model !== OPENAI_MODEL || response.service_tier !== "default") {
+      returnedModel = typeof response.model === "string" ? safeRequestId(response.model) : undefined;
+      if (response.model !== this.model || response.service_tier !== "default") {
         this.stopReason = "model-or-tier";
         throw new Error("OPENAI_UNEXPECTED_MODEL_OR_TIER");
       }
+      returnedModel = this.model;
       const reported = response.usage;
-      usage = parseUsage(reported);
+      usage = parseUsage(reported, this.price);
       if (isRecord(reported) && (
         nonnegativeInteger(reported.input_tokens) && reported.input_tokens > inputReservation ||
         nonnegativeInteger(reported.output_tokens) && reported.output_tokens > maxOutputTokens
       )) {
         this.stopReason = "usage-over-reservation";
+        usage = undefined;
         throw new Error("OPENAI_UNEXPECTED_USAGE");
       }
       if (reported != null && !usage) {
@@ -218,11 +210,12 @@ export class OpenAIResponsesProvider implements ConversationProvider {
         this.inputTokens += usage.input;
         this.cachedTokens += usage.cached;
         this.outputTokens += usage.output;
-        this.reasoningTokens += usage.reasoning;
+        this.reasoningTokens += usage.reasoning ?? 0;
         this.estimatedCost += usage.cost - reserved;
       }
-      this.onAttempt?.({ stage, latencyMs: Math.round(performance.now() - started), outcome, usage,
-        reservedUsd: reserved / NANOS_PER_DOLLAR });
+      release?.();
+      this.onAttempt?.({ stage, latencyMs: Math.round(performance.now() - started), outcome, usage, returnedModel, providerRequestId,
+        reservedUsd: reserved / USD_NANOS });
     }
   }
 }

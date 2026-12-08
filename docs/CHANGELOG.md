@@ -240,3 +240,13 @@
 
 - Recorded the 15 operator-reported synthetic Web checks, successful logout and initial OTP timeout observation. [Acceptance evidence and limits](care-plus-phase2a.md#operator-acceptance-record)
 - Prepared GPS nearest-provider and single-claim reads behind independent default-off settings, with no Web, chat or inference registration. [Activation and fixture acceptance](care-plus-optional-reads.md)
+
+## 2026-12-07 — Care+ benchmark v1
+
+- Added the disclosed bilingual Core shadow benchmark, separately frozen local holdout and shared stage telemetry for Responses and Ollama.
+- Retired legacy paid entry points. The first commercial smoke requires a dated approved manifest and an existing durable spend ledger. Validated the gate with mock transport and fake credentials. [Methodology and smoke runbook](care-plus-benchmark-v1.md)
+
+## 2026-12-08 — Direct Luna and Haiku benchmark
+
+- Prepared direct Responses and Messages transports for matching conversation, synthetic PNG and reviewed clinical evidence workloads. The existing Core, scanner and clinical safety boundaries stay in control.
+- Bound each commercial run to the exact workload, model, account and approved price/corpus on the shared durable ledger. Mocked wires and full offline regressions passed. [Operator runbook](direct-model-benchmark.md)

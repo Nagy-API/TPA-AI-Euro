@@ -213,15 +213,9 @@ npm run eval:v06 -- --stub
 
 The stub checks the OpenAI Responses adapter and conversation pipeline with fictional data and a scripted transport. A paid run is separately gated and requires explicit approval. See the [V0.6 evaluation runbook](docs/evaluation-runbook.md#v06-synthetic-conversation-evaluation).
 
-### Later: Run with Claude tool-use (DEFERRED until Nagy approves cost)
+### Care+ model benchmark v1
 
-```bash
-ENABLE_DEMO_AUTH=true DEMO_AUTH_MODE=legacy DEMO_INTENT_MODE=claude ALLOW_PAID_LLM=true npm run dev
-```
-
-The deferred Claude experiment requires legacy mode, `DEMO_INTENT_MODE=claude`, `ALLOW_PAID_LLM=true`, and locally configured `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`. Keep credentials out of Git and chat. The adapter receives the question and public fictional service catalog. Use synthetic questions only, pending data-handling approval and a PII minimization design.
-
-This integration calls the documented Anthropic Messages HTTPS endpoint directly for now, with a small replaceable adapter; migrating to the official SDK is a planned follow-up. **No real Claude call is claimed as verified** without credentials and measured outputs. Official tool-use docs: https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works
+Run the disclosed bilingual Core benchmark with the offline Responses and Ollama stubs. The direct Luna and Haiku comparison adds separate conversation, document and clinical cohorts through an operator-approved runner and ledger. [Core benchmark](docs/care-plus-benchmark-v1.md) · [Direct model comparison](docs/direct-model-benchmark.md)
 
 ### Test
 
@@ -236,12 +230,12 @@ No `npm install` is needed for the zero-dependency demo. V0.2 local verification
 
 ### Intent evaluation harness (synthetic, paid live opt-in)
 
-Preview the labeled synthetic cases with `npm run eval:cases` or run `npm run eval:ollama` with the same local Ollama environment. Paid Anthropic evaluation via `npm run eval:live` remains deferred. The runner prints case IDs, outcomes, and timings. See the [evaluation runbook](docs/evaluation-runbook.md).
+Preview the labeled synthetic cases with `npm run eval:cases` or run `npm run eval:ollama` with the same local Ollama environment. The legacy Anthropic paid command is retired. The runner prints case IDs, outcomes, and timings. See the [evaluation runbook](docs/evaluation-runbook.md).
 
 ## Free-first development (decision 2026-11-23)
 
 - **Current approved workflow: $0 external API spend.** Run `ENABLE_DEMO_AUTH=true npm run dev`, `npm test`, `npm run eval:cases`, and `python scripts/validate_repository.py` locally (no key, no external service). The fixture selector is deliberately **not AI**.
-- Local Ollama inference is opt-in and requires no provider key or subscription. Paid inference and `npm run eval:live` remain deferred pending budget, provider, and privacy approval.
+- Local Ollama inference is opt-in and requires no provider key or subscription. The Care+ commercial smoke requires separate operator, budget and data approval.
 - New `src/coverage-validation.ts` checks untrusted policy-engine responses **at runtime**: service/provenance/currency/status match, numeric ranges and contradictory values. Malformed data fails closed with a safe error instead of an insurance claim.
 - `src/selector-factory.ts` defaults to offline mode even if keys happen to exist; paid calls need an explicit, separate opt-in. This is defense in depth for the demo, not a production billing control.
 - Combined local verification and hosted CI status are recorded in [PROJECT_STATUS.md](PROJECT_STATUS.md).

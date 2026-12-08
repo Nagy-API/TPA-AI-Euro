@@ -18,6 +18,8 @@
     "eval:ollama": "node --experimental-strip-types scripts/evaluate-intents.ts --ollama",
     "eval:ollama:http": "node --experimental-strip-types scripts/evaluate-ollama-http.ts",
     "eval:v06": "node --experimental-strip-types scripts/evaluate-v06-conversation.ts",
+    "eval:care-plus": "node --experimental-strip-types scripts/evaluate-care-plus.ts",
+    "eval:direct": "node --experimental-strip-types scripts/evaluate-direct-models.ts",
     "eval:live": "node --experimental-strip-types scripts/evaluate-intents.ts --live"
   }
 }

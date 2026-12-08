@@ -1,4 +1,8 @@
-# Current handoff — TPA AI Euro (2026-12-07)
+# Current handoff — TPA AI Euro (2026-12-08)
+
+**Luna vs Haiku** — Direct evaluation is ready for review on published Draft PR #27 base `642e9b4`. The same bilingual conversation, synthetic PNG and reviewed clinical evidence cohorts passed on both mocked transports. Follow the smoke sequence after explicit account, rate and run approval. Keep the conversation holdout private for independent review. Recommended review model and effort is GPT-6.2 Sol — High. [Runbook and evidence](docs/direct-model-benchmark.md)
+
+**Care+ benchmark v1** — Local checkpoint on published Draft PR #27 base `642e9b4`. Review the shadow interpretation runner, the disclosed dry-runs and the durable ledger with one writer. The paid CLI has been exercised only with a fake Responses transport. Keep the separate holdout private and obtain independent reviewer sign-off. The first commercial smoke requires separate project, model, pricing and spending approval. Recommended review model and effort is GPT-6.2 Sol — High. [Evidence and operator commands](docs/care-plus-benchmark-v1.md)
 
 **Care+ Phase 2A** — Closed on the operator's synthetic Web acceptance of `24b3eff` in Draft PR #27. The 15 checks matched the supplied contract examples, and logout returned to identification. OTP succeeded after a single timeout. [Operator evidence and limits](docs/care-plus-phase2a.md#operator-acceptance-record)
 

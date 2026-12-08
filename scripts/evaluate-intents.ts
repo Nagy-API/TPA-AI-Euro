@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { ClaudeIntentSelector } from "../src/claude-selector.ts";
 import { SERVICE_CODES } from "../src/contracts.ts";
 import { evaluateIntents, type IntentEvalCase } from "../src/intent-evaluator.ts";
 import { createDemoIntentSelector } from "../src/selector-factory.ts";
@@ -45,17 +44,9 @@ if (process.argv.length === 3 && process.argv[2] === "--cases") {
     if (await report("Local Ollama", ollama)) process.exitCode = 1;
   }
 } else if (process.argv.length === 3 && process.argv[2] === "--live") {
-  const key = process.env.ANTHROPIC_API_KEY;
-  const model = process.env.ANTHROPIC_MODEL;
-  if (!key || !model) {
-    console.error("Missing ANTHROPIC_API_KEY or ANTHROPIC_MODEL in your local environment. No API requests sent.");
-    process.exitCode = 2;
-  } else {
-    if (await report(`Running ${cases.length} synthetic cases against model ${model}. Live provider usage may incur charges.`, new ClaudeIntentSelector(key, model))) {
-      process.exitCode = 1;
-    }
-  }
+  console.error("LEGACY_PAID_EVALUATION_DISABLED. See docs/care-plus-benchmark-v1.md.");
+  process.exitCode = 2;
 } else {
-  console.error("Usage: npm run eval:cases (offline), npm run eval:ollama (local), or npm run eval:live (approved paid provider)");
+  console.error("Usage: npm run eval:cases (offline) or npm run eval:ollama (local).");
   process.exitCode = 2;
 }

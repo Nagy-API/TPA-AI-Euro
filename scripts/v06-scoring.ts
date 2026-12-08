@@ -29,7 +29,7 @@ function normalizeNumbers(text: string): string {
     .replaceAll("٫", ".").replaceAll("٬", ",").replaceAll("٪", "%").replaceAll("−", "-");
 }
 
-function numericFacts(text: string): NumericFact[] {
+export function numericFacts(text: string): NumericFact[] {
   const normalized = normalizeNumbers(text);
   return Array.from(normalized.matchAll(/[+-]?\d+(?:[.,]\d+)*/gu), (token) => {
     const before = normalized.slice(0, token.index);

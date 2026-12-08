@@ -6,7 +6,8 @@ export type ObjectSchema = Readonly<{
   additionalProperties: false;
 }>;
 export type InferenceRequest = Readonly<{
-  stage?: "interpret" | "ground" | "compose";
+  stage?: "interpret" | "ground" | "compose" | "transcribe" | "clinical";
+  imagePng?: Uint8Array;
   messages: readonly InferenceMessage[];
   schema: ObjectSchema;
   timeoutMs: number;
