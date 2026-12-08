@@ -4,18 +4,26 @@ import { CoreReadError, type CatalogService, type CoreDiagnosticStep, type CoreM
 import type { VerifiedSession } from "./contracts.ts";
 import { isCoverageFollowUp } from "./coverage-conversation.ts";
 import {
-  asksDefinition, blocksConversationLookup, boundedBenefitFollowUp, hasPrivateCoverageInput, inspectServiceSubject,
-  isThirdPartyCoverage, nonCoveragePurpose
+  asksDefinition, blocksConversationLookup, boundedBenefitFollowUp, explicitBenefitFocus, hasPrivateCoverageInput,
+  inspectServiceSubject, isThirdPartyCoverage, nonCoveragePurpose, normalizeArabic, standaloneBenefitFocus
 } from "./coverage-input.ts";
+import { asksFaqContinuation, FAQ_EXAMPLES } from "./conversation-experiment.ts";
+import type { BenefitTerm } from "./conversation-intent.ts";
+import { FAQ_DEFINITIONS } from "./conversation-replies.ts";
 import { memberQuestion, type MemberQuestion } from "./core-member-questions.ts";
-import { renderMemberSubLimit, renderPolicyFact, renderPortalNavigation, renderServiceCoverage } from "./core-member-replies.ts";
+import { joinServiceCoverageBlocks, renderMemberSubLimit, renderPolicyFact, renderPortalNavigation,
+  serviceCoverageReplyBlocks } from "./core-member-replies.ts";
+import type { CoreReplyBlock, CoreReplyBlockId, CoreReplyComposer, CoreReplyFocus } from "./core-reply-composer.ts";
 import { replyCopy, type ReplyLocale } from "./reply-locale.ts";
 
 const TOPIC_TTL_MS = 120_000;
 const MAX_CHOICES = 6;
 export type ServiceChoices = Readonly<{ id: string; expiresAt: number; services: readonly CatalogService[]; hasMore: boolean }>;
 type State = { kind: "topic"; serviceCode: string; expiresAt: number } |
-  { kind: "choices"; choices: ServiceChoices; expiresAt: number };
+  { kind: "choices"; choices: ServiceChoices; expiresAt: number } |
+  { kind: "faq"; term: BenefitTerm; expiresAt: number };
+const FAQ_FOCUS = { COPAY: "faq-copay", LIMIT: "faq-limit", PREAPPROVAL: "faq-preapproval" } as const;
+const BENEFIT_BLOCK = { COPAY: "copay", LIMIT: "balance", PREAPPROVAL: "approval", OVERVIEW: "status" } as const;
 const ORDINALS = [
   /^(?:first|الاولى?|الاول)$/u, /^(?:second|التان[يىه]|الثان[يىه])$/u, /^(?:third|التالت[هة]?|الثالث[هة]?)$/u,
   /^(?:fourth|الرابع[هة]?)$/u, /^(?:fifth|الخامس[هة]?)$/u, /^(?:sixth|السادس[هة]?)$/u
@@ -72,17 +80,64 @@ function lookupQuery(message: string): string | undefined {
   return subject;
 }
 
+function definitionSubject(message: string, hasServiceContext: boolean): string | undefined {
+  const text = normalizeArabic(message).trim().replace(/[؟?!.]+$/gu, "").trim().toLowerCase().replace(/\s+/gu, " ");
+  const explicit = /^(?:what does (?:the )?(.+) mean|define (?:the )?(.+)|what is the definition of (?:the )?(.+))$/u.exec(text)
+    ?.slice(1).find(Boolean) ?? /^(?:يعني ايه|ايه معنى|معنى|ما معنى|(?:ايه|ما) ه[وي]) (.+)$/u.exec(text)?.[1] ??
+    /^what is an? (.+)$/u.exec(text)?.[1];
+  if (explicit) return explicit;
+  const general = /^what is (?:the )?(deductible|co[ -]?insurance|premium|policy limit|sub[ -]?limit|prior approval|pre[ -]?approval|prior authorization)$/u
+    .exec(text)?.[1];
+  if (general) return general;
+  if (!hasServiceContext) return /^what is (?:the )?(co[ -]?pay|remaining limit)$/u.exec(text)?.[1];
+}
+
+function hasMultipleRequests(message: string): boolean {
+  const clauses = message.split(/\s+(?:and|or|وكمان|و|أو|او)\s+|\s+و(?=الموافقات|المطالبات|مطالباتي)/iu);
+  if (clauses.length < 2) return false;
+  return clauses.filter((text) => {
+    const clause = text.trim().replace(/[؟?!.،,]+$/gu, "").trimEnd();
+    return memberQuestion(clause) || boundedBenefitFollowUp(clause) || boundedBenefitFollowUp("what is " + clause) ||
+      /^(?:ال)?موافقات (?:ال)?مسبق[هة]$/u.test(normalizeArabic(clause)) ||
+      inspectServiceSubject(clause).named.length > 0 || WRAPPERS.some((pattern) => pattern.test(clause));
+  }).length > 1;
+}
+
+function memberReplyFocus(reply: AssistantReply, question: MemberQuestion): CoreReplyFocus {
+  if (reply.code === "PORTAL_NAVIGATION") return "navigation";
+  if (reply.code === "MEMBER_CATEGORY_UNKNOWN") return "clarification";
+  if (reply.code.endsWith("_UNAVAILABLE") || reply.code === "MEMBER_CATEGORY_NO_LIMITS") return "unavailable";
+  if (question.kind === "category") return "category";
+  if (reply.code === "MEMBER_BALANCE_RESULT") return "balance";
+  return "policy";
+}
+
+function memberReplyAlternative(code: string, locale: ReplyLocale): string | undefined {
+  if (code === "MEMBER_POLICY_UNAVAILABLE") return locale === "en"
+    ? "I don't have that detail about your policy or membership right now."
+    : "المعلومة دي عن وثيقتك أو عضويتك مش عندي دلوقتي.";
+  if (code === "POLICY_VALIDITY_UNAVAILABLE") return locale === "en"
+    ? "I can't check whether the policy is active here. You'll find the policy details in the member portal."
+    : "مش ظاهر لي هنا إذا كانت وثيقتك سارية. تقدر تراجع تفاصيلها في بوابة الأعضاء.";
+  if (code === "MEMBER_CATEGORY_UNKNOWN") return locale === "en"
+    ? "Which benefit category should I check? You can try dental, optical, or radiology."
+    : "أراجع أنهي فئة من التغطية؟ ممكن تسأل عن الأسنان أو البصريات أو الأشعة.";
+}
+
 export class CoreCoverageConversation {
   readonly #states = new WeakMap<VerifiedSession, State>();
   readonly #backend: CoreMemberBackend;
   readonly #onError?: (code: CoreReadCode, error: unknown, startedAt: number) => void;
+  readonly #composer?: Pick<CoreReplyComposer, "compose">;
 
   constructor(
     backend: CoreMemberBackend,
-    onError?: (code: CoreReadCode, error: unknown, startedAt: number) => void
+    onError?: (code: CoreReadCode, error: unknown, startedAt: number) => void,
+    composer?: Pick<CoreReplyComposer, "compose">
   ) {
     this.#backend = backend;
     this.#onError = onError;
+    this.#composer = composer;
   }
 
   clear(session: VerifiedSession): void {
@@ -90,13 +145,57 @@ export class CoreCoverageConversation {
   }
 
   async answer(
-    session: VerifiedSession, localToken: string, message: string, locale: ReplyLocale, signal?: AbortSignal, choiceSetId?: string
+    session: VerifiedSession, localToken: string, message: string, locale: ReplyLocale, requestSignal?: AbortSignal,
+    choiceSetId?: string, requestDeadline?: number
   ): Promise<AssistantReply> {
-    const clarify = (): AssistantReply => {
+    const lifetime = this.#backend.sessionSignal?.(session);
+    const interrupted = (): AssistantReply | undefined => {
+      const now = Date.now();
+      if (lifetime?.aborted || session.expiresAt <= now) {
+        this.clear(session);
+        return { status: 401, code: "VERIFICATION_REQUIRED", answer: replyCopy.verify[locale] };
+      }
+      if (requestSignal?.aborted || requestDeadline !== undefined && now >= requestDeadline) {
+        this.clear(session);
+        return { status: 503, code: "CHAT_TIMEOUT", answer: replyCopy.retry[locale] };
+      }
+    };
+    const beforeTurn = interrupted();
+    if (beforeTurn) return beforeTurn;
+    const signals = [lifetime, requestSignal].filter((value): value is AbortSignal => value !== undefined);
+    const now = Date.now();
+    // A later request deadline cannot outlive the session signal.
+    signals.push(AbortSignal.timeout(Math.max(1, session.expiresAt - now)));
+    if (requestDeadline !== undefined && requestDeadline < session.expiresAt) {
+      signals.push(AbortSignal.timeout(Math.max(1, Math.ceil(requestDeadline - now))));
+    }
+    const signal = AbortSignal.any(signals);
+    const deliver = (reply: AssistantReply, focus: CoreReplyFocus, blocks: readonly CoreReplyBlock[] = [
+      { id: "answer", plain: reply.answer }
+    ], lead: readonly CoreReplyBlockId[] = ["answer"]) =>
+      interrupted() ?? this.#composeReply(session, localToken, signal, requestDeadline, locale, reply, focus, blocks, lead);
+    const clarify = (multiple = false) => {
       this.clear(session);
-      return { status: 200, code: "CLARIFICATION_NEEDED", answer: locale === "en"
+      const answer = this.#composer && multiple ? locale === "en"
+        ? "I can check one request at a time. Which part should I start with?"
+        : "أقدر أراجع طلب واحد في كل مرة. تحب أبدأ بأنهي جزء؟"
+        : locale === "en"
         ? "I couldn't identify one service. Please give me one service name or code."
-        : "مقدرتش أحدد خدمة واحدة. اكتب اسم خدمة واحدة أو كودها." };
+        : "مقدرتش أحدد خدمة واحدة. اكتب اسم خدمة واحدة أو كودها.";
+      const conversational = multiple
+        ? locale === "en" ? "Which part should I check first? I can handle one request at a time." :
+          "تحب أبدأ بأنهي جزء؟ أقدر أراجع طلب واحد في كل مرة."
+        : locale === "en" ? "Which service should I check? You can send me its name or code." :
+          "تحب أراجع أنهي خدمة؟ ممكن تبعت اسمها أو كودها.";
+      return deliver({ status: 200, code: "CLARIFICATION_NEEDED", answer }, multiple ? "multiple-intents" : "clarification",
+        [{ id: "answer", plain: answer, conversational }]);
+    };
+    const choicesReply = (choices: ServiceChoices) => {
+      const reply = offerChoices(choices, locale);
+      const conversational = choices.hasMore ? undefined : locale === "en"
+        ? "Which one should I check? Pick it from the list or send its number or name."
+        : "أراجع أنهي واحدة؟ اختار من القائمة أو ابعت رقمها أو اسمها.";
+      return deliver(reply, "choices", [{ id: "answer", plain: reply.answer, conversational }]);
     };
     let state = this.#states.get(session);
     if (state && state.expiresAt <= Date.now()) {
@@ -115,17 +214,57 @@ export class CoreCoverageConversation {
       this.clear(session);
       return { status: 400, code: "PRIVATE_INPUT", answer: replyCopy.privateInput[locale] };
     }
-    if (isThirdPartyCoverage(message) || blocksConversationLookup(message) || asksDefinition(message) ||
-        purpose && !(purpose === "policy-tier" && memberRead?.kind === "fact" && memberRead.field === "tierName") &&
+    if (isThirdPartyCoverage(message) || blocksConversationLookup(message)) {
+      this.clear(session);
+      return { status: 200, code: "OUT_OF_SCOPE", answer: replyCopy.outOfScope[locale] };
+    }
+    if (this.#composer && choiceSetId === undefined && !exactNames.length &&
+        (!purpose || purpose === "policy-tier" || purpose === "nearest-branch") && hasMultipleRequests(message)) {
+      return clarify(true);
+    }
+    if (purpose && !(purpose === "policy-tier" && memberRead?.kind === "fact" && memberRead.field === "tierName") &&
         !(purpose === "nearest-branch" && memberRead?.kind === "navigation")) {
       this.clear(session);
       return { status: 200, code: "OUT_OF_SCOPE", answer: replyCopy.outOfScope[locale] };
     }
+    const definition = choiceSetId === undefined && !exactNames.length
+      ? definitionSubject(message, state?.kind === "topic" || state?.kind === "choices") : undefined;
+    if (this.#composer && choiceSetId === undefined && !exactNames.length) {
+      const followUp = asksFaqContinuation(message);
+      const continuation = followUp && state?.kind === "faq" ? state.term : undefined;
+      const term = continuation ?? (definition === "prior approval" || definition === "prior authorization"
+        ? "PREAPPROVAL" : definition && standaloneBenefitFocus(definition));
+      if (term) {
+        this.#states.set(session, { kind: "faq", term, expiresAt: Math.min(session.expiresAt, Date.now() + TOPIC_TTL_MS) });
+        const approvedDefinition = FAQ_DEFINITIONS[term][locale];
+        const example = FAQ_EXAMPLES[term][locale];
+        const blocks: CoreReplyBlock[] = [
+          { id: "definition", plain: approvedDefinition, conversational: locale === "en"
+            ? `Simply put, ${approvedDefinition[0].toLowerCase()}${approvedDefinition.slice(1)}` : `ببساطة، ${approvedDefinition}` },
+          { id: "example", plain: example, optional: continuation ? undefined : true }
+        ];
+        return deliver({ status: 200, code: "FAQ", answer: continuation ? `${approvedDefinition} ${example}` : approvedDefinition },
+          continuation ? "faq-example" : FAQ_FOCUS[term], blocks, ["definition"]);
+      }
+      if (followUp) {
+        const answer = locale === "en" ? "Which insurance term would you like me to explain?" : "تحب أشرح لك أنهي مصطلح في التأمين؟";
+        return deliver({ status: 200, code: "CLARIFICATION_NEEDED", answer, ...(choices ? { choices } : {}) }, "clarification");
+      }
+    }
+    if (definition || asksDefinition(message)) {
+      this.clear(session);
+      return { status: 200, code: "OUT_OF_SCOPE", answer: replyCopy.outOfScope[locale] };
+    }
     // An ambiguous remaining-balance question can refer to the active service or pending choices.
-    const contextualBalance = memberRead?.kind === "unqualified-balance" && state !== undefined;
+    const contextualBalance = memberRead?.kind === "unqualified-balance" && state !== undefined && state.kind !== "faq";
     if (memberRead && !contextualBalance) {
-      const result = await this.#answerMemberQuestion(session, localToken, memberRead, locale, signal);
-      return choices && choices.expiresAt > Date.now() && result.status !== 401 ? { ...result, choices } : result;
+      const { conversational, ...result } = await this.#answerMemberQuestion(session, localToken, memberRead, locale, signal);
+      const stopped = interrupted();
+      if (stopped && result.status !== 401) return stopped;
+      const reply = choices && choices.expiresAt > Date.now() && result.status !== 401 ? { ...result, choices } : result;
+      return result.status === 200 ? deliver(reply, memberReplyFocus(result, memberRead), [{
+        id: "answer", plain: reply.answer, conversational: conversational ?? memberReplyAlternative(reply.code, locale)
+      }]) : reply;
     }
 
     const stale = (): AssistantReply => ({
@@ -139,18 +278,21 @@ export class CoreCoverageConversation {
     const numbered = number === undefined ? undefined : choices?.services[number - 1];
     const named = choices && !exactNames.length && number === undefined ? namedChoices(choices, subject) : exactNames;
     if (choices && (named.length > 1 || named.length === 1 && numbered && numbered !== named[0])) {
-      return offerChoices(choices, locale);
+      return choicesReply(choices);
     }
     const selection = named[0] ?? numbered;
-    if (!selection && number !== undefined) return choices ? offerChoices(choices, locale) : stale();
+    if (!selection && number !== undefined) return choices ? choicesReply(choices) : stale();
     const inspection = inspectServiceSubject(message);
-    if (!selection && (inspection.comparison || inspection.named.length > 1 || inspection.named.length && inspection.unsupported)) return clarify();
+    if (!selection && (inspection.comparison || inspection.named.length > 1 || inspection.named.length && inspection.unsupported)) {
+      return clarify(inspection.named.length > 1 || inspection.named.length > 0 && inspection.unsupported);
+    }
+    const followUpTerm = boundedBenefitFollowUp(message);
     const followUp = !inspection.named.length && (
-      contextualBalance || boundedBenefitFollowUp(message) !== undefined || isCoverageFollowUp(message)
+      contextualBalance || followUpTerm !== undefined || isCoverageFollowUp(message)
     );
-    if (!selection && followUp && choices) return offerChoices(choices, locale);
+    if (!selection && followUp && choices) return choicesReply(choices);
     const query = selection?.serviceCode ?? (followUp ? state?.kind === "topic" ? state.serviceCode : undefined : lookupQuery(message));
-    if (!query) return clarify();
+    if (!query) return clarify(/\b(?:and|or)\b|(?:^|\s)(?:و|أو|او|وكمان)(?:\s|$)/iu.test(message));
     if (!followUp || selection) this.clear(session);
     const startedAt = performance.now();
     try {
@@ -165,26 +307,80 @@ export class CoreCoverageConversation {
           services: result.services.slice(0, MAX_CHOICES), hasMore: result.services.length > MAX_CHOICES
         };
         this.#states.set(session, { kind: "choices", choices: pending, expiresAt });
-        return offerChoices(pending, locale);
+        return choicesReply(pending);
       }
       if (result.kind === "unknown") {
         this.clear(session);
-        return { status: 200, code: "SERVICE_NOT_FOUND", answer: locale === "en"
+        const answer = locale === "en"
           ? "I couldn't find that service in the catalog. Try a different name or its service code."
-          : "ملقيتش الخدمة دي في الكتالوج. جرّب اسم تاني أو اكتب كود الخدمة." };
+          : "ملقيتش الخدمة دي في الكتالوج. جرّب اسم تاني أو اكتب كود الخدمة.";
+        return deliver({ status: 200, code: "SERVICE_NOT_FOUND", answer }, "unsupported", [{
+          id: "answer", plain: answer, conversational: locale === "en"
+            ? "That service didn't show up in the catalog. Do you have another name for it or its service code?"
+            : "الخدمة دي مش ظاهرة في كتالوج الخدمات. عندك اسم تاني ليها أو كودها؟"
+        }]);
       }
       if (!followUp || selection) this.#states.set(session, { kind: "topic", serviceCode: result.coverage.serviceCode, expiresAt });
-      return { status: 200, code: "COVERAGE_RESULT", answer: renderServiceCoverage(result.coverage, locale) };
+      const blocks = serviceCoverageReplyBlocks(result.coverage, locale);
+      const term = followUpTerm ?? (contextualBalance ? "LIMIT" : followUp ? "COPAY" : explicitBenefitFocus(message) ?? "OVERVIEW");
+      const focus = BENEFIT_BLOCK[term];
+      const lead: CoreReplyBlockId[] = focus !== "status" && blocks.some(({ id }) => id === focus) ? ["status", focus] : ["status"];
+      return deliver({ status: 200, code: "COVERAGE_RESULT", answer: joinServiceCoverageBlocks(blocks, locale) },
+        lead.length === 1 ? "coverage" : focus === "status" ? "coverage" : focus, blocks, lead);
     } catch (error) {
       this.clear(session);
-      if (error instanceof CoreReadError && error.code === "UNSUPPORTED_SERVICE") return clarify();
-      return this.#readFailure(error, startedAt, locale, "COVERAGE_UNAVAILABLE");
+      const stopped = interrupted();
+      if (error instanceof CoreReadError && error.code === "UNSUPPORTED_SERVICE") return stopped ?? clarify();
+      const failure = this.#readFailure(error, startedAt, locale, "COVERAGE_UNAVAILABLE");
+      return failure.status === 401 ? failure : stopped ?? failure;
     }
+  }
+
+  async #composeReply(session: VerifiedSession, localToken: string, signal: AbortSignal | undefined,
+    requestDeadline: number | undefined, locale: ReplyLocale,
+    reply: AssistantReply, focus: CoreReplyFocus, blocks: readonly CoreReplyBlock[], lead: readonly CoreReplyBlockId[]): Promise<AssistantReply> {
+    const composer = this.#composer;
+    if (!composer) return reply;
+
+    const blocked = async (lifetime?: AbortSignal): Promise<AssistantReply | undefined> => {
+      let active: VerifiedSession | null;
+      try { active = await this.#backend.resolveSession(localToken); }
+      catch {
+        this.clear(session);
+        return { status: 503, code: "IDENTITY_UNAVAILABLE", answer: replyCopy.retry[locale] };
+      }
+      if (active !== session || session.expiresAt <= Date.now() || lifetime?.aborted) {
+        this.clear(session);
+        return { status: 401, code: "VERIFICATION_REQUIRED", answer: replyCopy.verify[locale] };
+      }
+      if (signal?.aborted || requestDeadline !== undefined && Date.now() >= requestDeadline) {
+        this.clear(session);
+        return { status: 503, code: "CHAT_TIMEOUT", answer: replyCopy.retry[locale] };
+      }
+    };
+    const before = await blocked();
+    if (before) return before;
+    if (blocks.length === 1 && blocks[0].conversational === undefined) return reply;
+    const lifetime = this.#backend.sessionSignal?.(session);
+    const compositionSignal = lifetime && signal ? AbortSignal.any([lifetime, signal]) : lifetime ?? signal;
+    const remainingMs = Math.min(session.expiresAt, requestDeadline ?? session.expiresAt) - Date.now();
+    const answer = await composer.compose({ locale, focus, blocks, lead }, remainingMs, compositionSignal);
+    const after = await blocked(lifetime);
+    if (after) return after;
+    const activeChoices = reply.choices && reply.choices.expiresAt > Date.now() ? reply.choices : undefined;
+    if (reply.code === "SERVICE_CHOICES" && !activeChoices) {
+      this.clear(session);
+      return { status: 200, code: "SERVICE_SELECTION_EXPIRED", answer: locale === "en"
+        ? "That list is no longer active. Ask about the service again."
+        : "القائمة دي انتهت. اسأل عن الخدمة تاني." };
+    }
+    const { choices: _choices, ...rest } = reply;
+    return { ...rest, answer: answer ?? reply.answer, ...(activeChoices ? { choices: activeChoices } : {}) };
   }
 
   async #answerMemberQuestion(
     session: VerifiedSession, localToken: string, question: MemberQuestion, locale: ReplyLocale, signal?: AbortSignal
-  ): Promise<AssistantReply> {
+  ): Promise<AssistantReply & { conversational?: string }> {
     if (question.kind === "navigation") return { status: 200, ...renderPortalNavigation(question.section, locale) };
     if (question.kind === "policy-validity") return {
       status: 200, code: "POLICY_VALIDITY_UNAVAILABLE", answer: locale === "en"

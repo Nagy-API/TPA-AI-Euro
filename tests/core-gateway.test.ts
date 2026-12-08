@@ -1500,7 +1500,8 @@ test("pending choices are session-bound and expire before the underlying verifie
   assert.ok(pending.choices);
   const otherSession = { ...session, memberKey: "other-member", tenantKey: "other-tenant" };
   const crossSession = await conversation.answer(otherSession, "other-token", "1", "en", undefined, pending.choices.id);
-  assert.equal(crossSession.code, "SERVICE_SELECTION_EXPIRED");
+  assert.equal(crossSession.status, 401);
+  assert.equal(crossSession.code, "VERIFICATION_REQUIRED");
   now += 120_001;
   assert.equal(await adapter.resolveSession(localToken), session);
   assert.equal((await conversation.answer(session, localToken, "option 1", "en")).code, "SERVICE_SELECTION_EXPIRED");

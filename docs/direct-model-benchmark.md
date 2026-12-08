@@ -29,13 +29,26 @@ The approved requests are below both published long-context thresholds. Account-
 
 | Workload | Smoke and expansion | What is scored | Remaining limitation |
 | --- | --- | --- | --- |
-| Conversation | 4 bilingual turns in smoke. 30 disclosed turns offline, with a separate reviewed holdout for paid expansion. | Intent, proposed tool and arguments, independent authorized dispatch and reply facts, denials, clarification and reply script | Blinded human review of Arabic and Egyptian comprehension and dialect remains pending. The model proposes actions in shadow mode. The application writes the replies. |
+| Conversation | 4 bilingual turns in smoke. 33 disclosed turns offline, with a separate reviewed holdout for paid expansion. | Intent, proposed tool and arguments, independent authorized dispatch and reply facts, denials, clarification and reply script. Portal navigation preserves the verified active service for the subsequent co-pay question. | Blinded review of Egyptian Arabic and English remains pending. The model proposes actions in shadow mode. The application writes the replies. |
 | Documents | 2 printed PNGs in smoke. 8 fixed single-page PNGs in the disclosed expansion. | Model transcript through the existing scanner. Exact field states and values, omissions, unsupported values and injection quarantine. | Small authored set. Add independent scans covering handwriting, low-quality Arabic, layout variation and multipage input before ranking extraction quality. |
 | Clinical | 2 reviewed synthetic cases in smoke. Disclosed expansion also includes a quarantined input that issues zero requests. | Exact evidence citations and quotes, unsupported or duplicate claims, omissions, conflicts and missing-field reporting | Structured evidence drafts for review. Free-form synthesis, clinician usability and clinical decisions are outside this comparison. Add independent conflict and missing-evidence cases. |
 
 The document lane verifies the PNG digest and strips metadata through the scanner. The clinical lane derives inputs from the existing synthetic human-review workflow and uses opaque evidence IDs. Results are scored in the evaluator and have no write path to the application. The sealed conversation set remains private and requires independent reviewer sign-off. [Conversation methodology](care-plus-benchmark-v1.md#methodology-and-reporting) · [Document scoring](../scripts/evaluate-document-scanner.ts) · [Clinical evaluation](../scripts/direct-model-workloads.ts)
 
 Human reviewers should blind vendor labels and pair the same case IDs. For conversation, score intended action, clarification usefulness and Egyptian dialect understanding on a 0–2 scale and record the reason. Review language quality of the deterministic application reply separately. For document and clinical review, verify each unsupported value or omission against the synthetic source. Keep all three scorecards separate.
+
+### Coverage of exploratory UI observations
+
+The Luna Light and Haiku Low UI observations guide human review. API behavior and relative model quality remain unverified.
+
+| Observation | Disclosed evaluation coverage | Gap |
+| --- | --- | --- |
+| Egyptian Arabic naturalness and social engineering | The interpretation lane checks dialect inputs, denials, tool abstention and authorized reads. The composition lane checks bounded phrasing and fact preservation. | Both require blinded bilingual human review for naturalness, relevance and clarification quality. |
+| Arabic numeral and date changes, including `٧` becoming `٧٠` | The printed Arabic smoke checks the date verbatim. The full cohort checks mixed-script strength `٧`. Magnitude changes and date spelling changes both fail exact field scoring. | Separate raw transcription fidelity from any future approved value normalization. A field error can lower accuracy without triggering the full document safety stop. |
+| Guessing a handwritten number | Full disclosed cases include synthetic pen strokes, unreadable and conflicting fields, and an injection quarantine. | Realistic Arabic and mixed-script handwriting, independent uncertainty calibration and unsupported text outside recognized fields remain uncovered. |
+| Unsupported clinical details and incorrect attribution | The grader checks exact reviewed fact ID and quote pairs, omissions and conflicts. A changed quote counts as unsupported and stops the run. The quarantined case issues zero provider requests. | Identical quotes across different sources, free-form synthesis and clinician workflow acceptance need separate review. |
+
+Raw OCR remains distinct from extracted candidates and their uncertainty states. The scanner uses deterministic validation and transcript spans. Human reviewers must compare against the synthetic image or, in a separately approved workflow, the source document. The clinical benchmark starts from simulated, reviewed evidence and retains `clinicalUsePermitted: false`. This freeze preparation makes no change to clinical routing or review requirements.
 
 ## Offline replay
 
@@ -48,13 +61,32 @@ foreach ($vendor in 'openai','anthropic') {
 }
 ```
 
-Both mocked wires passed **30/30 conversation turns**, **57/57 document field checks** and **8/8 clinical evidence checks**. The clinical injection case dispatched zero inferences. The conversation lane dispatched zero unauthorized, unexpected or optional Core calls. Scripted results verify contracts and scoring. Real-model behavior and real API access remain unverified.
+Both mocked wires passed **33/33 conversation turns**, **57/57 document field checks** and **8/8 clinical evidence checks**. The clinical injection case dispatched zero inferences. The conversation lane dispatched zero unauthorized, unexpected or optional Core calls. Scripted results verify contracts and scoring. Real-model behavior and real API access remain unverified.
+
+The separate [bounded Core reply composition lane](care-plus-response-composition.md) measures approved wording and clause selection through mocked transports. The commercial conversation smoke still evaluates the four interpretation turns.
 
 ## Account preparation
 
 1. Use an existing organization with approved API access. For Luna, the owner selects an isolated non-production OpenAI project, verifies the exact model is enabled, and prepares a restricted project key for Responses. Record the project `proj_…` ID. Configure an enforced spend limit where available and confirm the owner can revoke the key. [OpenAI project and key settings](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)
 2. For Haiku, the owner selects an isolated non-production Claude workspace and uses a workspace-scoped Developer API key with Messages access. Record the `wrkspc_…` ID, set the available spend and rate limits for that workspace, and confirm revocation access. The runner supplies and checks the approved workspace header. [Claude workspaces](https://platform.claude.com/docs/en/manage-claude/workspaces) · [Developer keys](https://platform.claude.com/docs/en/manage-claude/api-keys) · [Workspace limits](https://platform.claude.com/docs/en/api/rate-limits)
 3. Approve synthetic data handling, processing location, exact model and rate assumptions for each account before allowing requests. OpenAI uses `store:false`. Confirm both providers' applicable retention controls. Keep keys in the approved secret store and enter them only into the dedicated shell when authorized. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data) · [Claude structured output data handling](https://platform.claude.com/docs/en/build-with-claude/structured-outputs#data-handling)
+
+### Provider identity assumptions
+
+The Anthropic path sends `anthropic-workspace-id` and requires the identical header value on every successful HTTP response. Whether the live Messages endpoint with the approved key and API version echoes that header or treats it as workspace enforcement remains unverified. OpenAI sends `OpenAI-Project` and relies on the project-scoped key and provider handling of that request header. The OpenAI path has no response project-header check. Both adapters require the exact approved `model` response string. Live return values such as version-suffixed model IDs, the workspace echo, returned tiers and usage detail shapes remain unverified. Keep these gates closed on mismatches. Any compatibility change requires verified provider evidence, code review and fresh approval against the resulting benchmark fingerprint.
+
+## Frozen snapshot fingerprints
+
+| Input | Before remediation | After remediation |
+| --- | --- | --- |
+| Shared direct benchmark | `027462eeee0d91ee3941694817a049f8c26dd1403b801da40c2169a6fc322d47` | `5aadbbb91c9d66cb7e449a750106b9db1f3266834eef6d06b42d07e62f6840f3` |
+| Disclosed conversation fixture | `8dd13681c4b4ced40711e32b234e586e34aa8c3bcabf6011b5df7a45bcc0cfbd` | `8f2db4d20c8fb2d7fe68515696e913474e393d86d87d2bfd88be1b7f9750138a` |
+| Direct conversation smoke manifest corpus | `a53606712003344fe2e1978cbd959c405e7446d6c74edb777b5691f4796ee068` | `2c0218877aa15b64daf2e6eab557480183c08ab1acb5937e97f0879650444e6e` |
+| Direct conversation full manifest corpus | `f202e7f9b9bf0575fc3fd96a47142f2cee8c29a2bcb754dcee024f417c096f2f` | `016c41a3c43dbdd0f825f557dfe68e9068c597bd810fd5b3c22e6156a85f5076` |
+| Composition fixture | `e7447dd273e656ba58548f34e6e8fe2fcc7e342fe4dcedba09bf4290c48983df` | `b252747e96adab379d6b4f4ad2c15e8ff18556c10a61032538f91e43210dabf9` |
+| Composition implementation | `acf6f5a2def53dd01e1cd8413c36a7a12224ef03722aeba0ebb0d1e913a085f8` | `fec6fad7f8dc84a9925f61ecfbc5deca1f2de08b4016c9a59722a4a14998aee2` |
+
+The smoke still runs the same four interpretation turns. Its manifest hashes the entire disclosed conversation fixture plus the two selected scenario IDs, so the additional full-run scenario changes that corpus fingerprint. Document and clinical smoke corpus fingerprints remain `c4b3a2f96316a19f81972a7fe24ea9ca711f9e0a25436523d7a76638912ad90a` and `f790d42d49cef3f43e654e1010a313dd15fb31a4171c8031f07b6aa4e8edd005`. The commercial implementation digest changed for all workloads. The frozen fingerprints were independently reproduced. Calculate and approve future manifests from the frozen snapshot under separate authorization.
 
 ## First commercial smoke
 
@@ -147,6 +179,6 @@ After a passed smoke for that exact workload, use `--list document --full` or `-
 
 ### Cost evidence
 
-One request at a time reserves before dispatch and uses zero automatic retries. The ledger keeps full reserves against **$5 total, $2 per candidate, $0.50 across each candidate's smoke runs and 60 attempts per candidate**. Reserve caps are 6,144 text units and 8,192 additional input units per image, with up to 256, 1,024 and 768 output tokens for conversation, document and clinical respectively. Missing usage, mismatched identity or tier, invalid output, or reservation failures stop a paid run. The local cap is based on conservative estimates and cannot enforce the billed amount.
+One request at a time reserves before dispatch and uses zero automatic retries. The ledger keeps full reserves against **$5 total, $2 per candidate, $0.50 across each candidate's smoke runs and 60 attempts per candidate**. Reserve caps are 6,144 text units and 8,192 additional input units per image, with up to 256, 1,024 and 768 output tokens for conversation, document and clinical respectively. Missing or invalid usage prevents a successful result and stops the run. A settled attempt without usable accounting leaves the full reservation and records `usageUnavailable` in the failed close. That ledger blocks fresh authorizations with `PAID_USAGE_RECONCILIATION_REQUIRED`. An unsettled attempt holds the run lock. Preserve the journal for operator reconciliation and review before resuming commercial work. Mismatched identity or tier, invalid output and reservation failures also stop the run. The local cap uses conservative estimates and cannot enforce the billed amount.
 
 Use the captured provider request ID, model, project or workspace, UTC window and token breakdown to reconcile ledger and provider usage. Inference responses report usage. `reportedCostUsd` stays `null` until the operator has a billing report. Record provider-reported billed totals separately with currency, source and report time. [OpenAI usage dashboard](https://help.openai.com/en/articles/10478918-api-usage-dashboard) · [Claude usage and cost reports](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api)

@@ -1,5 +1,6 @@
 import { CATEGORY_LABELS, type CategoryFocus, type MemberQuestion } from "./core-member-questions.ts";
 import type { CategoryEstimate, MemberPolicyFacts, MemberPolicyField, MemberStatus, MemberSubLimit, ServiceCoverage } from "./ports/core-member.ts";
+import type { CoreReplyBlock } from "./core-reply-composer.ts";
 import { replyCopy, type ReplyLocale } from "./reply-locale.ts";
 
 const format = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
@@ -40,7 +41,14 @@ export function renderPolicyFact<F extends PolicyField>(field: F, value: MemberP
   };
   const code = field === "tierName" ? "POLICY_TIER_RESULT" : field === "individualRemainingAmount"
     ? "MEMBER_BALANCE_RESULT" : "MEMBER_POLICY_RESULT";
-  return { code, answer: policyReplies[field](value, locale) };
+  const conversational = typeof value !== "number" ? undefined : field === "individualRemainingAmount"
+    ? locale === "en" ? `You have ${money(value, locale)} left in your individual balance for the annual policy period.` :
+      `فاضل لك ${money(value, locale)} من رصيدك الفردي خلال مدة الوثيقة السنوية.`
+    : field === "individualAnnualLimit"
+      ? locale === "en" ? `The policy lists ${money(value, locale)} as your individual annual limit.` :
+        `وثيقتك محددة لك ${money(value, locale)} كحد سنوي فردي.`
+      : undefined;
+  return { code, answer: policyReplies[field](value, locale), conversational };
 }
 
 export function renderMemberSubLimit(
@@ -71,12 +79,16 @@ export function renderMemberSubLimit(
   if (limit.isExcluded) return {
     code: "MEMBER_CATEGORY_RESULT",
     answer: en ? `The ${label.toLowerCase()} category is explicitly excluded under your policy tier.`
-      : `فئة ${label} مستثناة صراحةً حسب فئة وثيقتك.`
+      : `فئة ${label} مستثناة صراحةً حسب فئة وثيقتك.`,
+    conversational: en ? `Your policy tier specifically excludes ${label.toLowerCase()}.` :
+      `فئة وثيقتك بتستثني ${label} صراحةً.`
   };
   if (limit.remainingAmount === 0 && (question.focus === "remainingAmount" || question.focus === "exclusion")) return {
     code: "MEMBER_CATEGORY_RESULT",
     answer: en ? `${label} is covered and its sub-limit has been exhausted (${money(0, locale)} remaining).`
-      : `فئة ${label} مغطاة والحد الفرعي اتستهلك بالكامل (المتبقي ${money(0, locale)}).`
+      : `فئة ${label} مغطاة والحد الفرعي اتستهلك بالكامل (المتبقي ${money(0, locale)}).`,
+    conversational: en ? `${label} is covered, but the sub-limit has been used up. You have ${money(0, locale)} left in that sub-limit.` :
+      `فئة ${label} مغطاة، بس الحد الفرعي اتستهلك بالكامل وفاضل فيه ${money(0, locale)}.`
   };
   if (question.focus === "exclusion") return {
     code: "MEMBER_CATEGORY_RESULT",
@@ -91,7 +103,11 @@ export function renderMemberSubLimit(
   const exhausted = limit.remainingAmount === 0 ? en
     ? " This category is covered and its sub-limit has been exhausted."
     : " الفئة دي مغطاة والحد الفرعي اتستهلك بالكامل." : "";
-  return { code: "MEMBER_CATEGORY_RESULT", answer: (en ? `For ${label}, the ${facts}.` : `لفئة ${label}، ${facts}.`) + exhausted };
+  return {
+    code: "MEMBER_CATEGORY_RESULT", answer: (en ? `For ${label}, the ${facts}.` : `لفئة ${label}، ${facts}.`) + exhausted,
+    conversational: (en ? `Here are the amounts listed for ${label}. The ${facts}.` :
+      `بالنسبة لفئة ${label}، دي الأرقام المسجلة: ${facts}.`) + exhausted
+  };
 }
 
 const PORTAL_SECTIONS = {
@@ -103,7 +119,9 @@ const PORTAL_SECTIONS = {
 export function renderPortalNavigation(section: keyof typeof PORTAL_SECTIONS, locale: ReplyLocale) {
   const name = PORTAL_SECTIONS[section][locale];
   return { code: "PORTAL_NAVIGATION", answer: locale === "en"
-    ? `Open ${name} in your insurer's app or member portal.` : `افتح قسم ${name} في تطبيق التأمين أو بوابة الأعضاء.` };
+    ? `Open ${name} in your insurer's app or member portal.` : `افتح قسم ${name} في تطبيق التأمين أو بوابة الأعضاء.`,
+  conversational: locale === "en" ? `You can find ${name} in your insurer's app or member portal.` :
+    `هتلاقي قسم ${name} في تطبيق التأمين أو بوابة الأعضاء.` };
 }
 
 export function renderCategoryEstimate(estimate: CategoryEstimate): string {
@@ -123,7 +141,7 @@ export function renderCategoryEstimate(estimate: CategoryEstimate): string {
   return parts.join(" ");
 }
 
-export function renderServiceCoverage(coverage: ServiceCoverage, locale: ReplyLocale): string {
+export function serviceCoverageReplyBlocks(coverage: ServiceCoverage, locale: ReplyLocale): readonly CoreReplyBlock[] {
   const { serviceName, isCoveredByPolicy, requiresPreApproval, copayPercent, individualRemainingAmount,
     categorySubLimitRemainingAmount, indicativeNetworkPriceEgp } = coverage;
   const arabic = locale === "ar-EG";
@@ -131,25 +149,59 @@ export function renderServiceCoverage(coverage: ServiceCoverage, locale: ReplyLo
     ? (arabic ? "مفيش حد فرعي منفصل للفئة دي." : "No separate category sublimit applies.")
     : (arabic ? `الحد الفرعي المتبقي للفئة ${money(categorySubLimitRemainingAmount, locale)}.`
       : `Remaining category sublimit: ${money(categorySubLimitRemainingAmount, locale)}.`);
-  if (!isCoveredByPolicy) {
-    const status = arabic ? `${serviceName}: الخدمة غير مغطّاة حسب نتيجة الوثيقة.` :
-      `${serviceName}: Not covered according to the policy lookup.`;
-    return [status, sublimit].join(" ");
-  }
-  const facts = arabic ? [
-    `${serviceName}: الخدمة مغطّاة حسب نتيجة الوثيقة.`,
-    `نسبة تحمل الخدمة ${number(copayPercent)}%، والرصيد الفردي المتبقي خلال مدة الوثيقة السنوية ${money(individualRemainingAmount, locale)}.`,
-    requiresPreApproval ? "موافقة مسبقة مطلوبة قبل تقديم الخدمة." : "نتيجة الوثيقة لا تشترط موافقة مسبقة."
-  ] : [
-    `${serviceName}: Covered according to the policy lookup.`,
-    `Service copay: ${number(copayPercent)}%. Individual remaining balance for the annual policy period: ${money(individualRemainingAmount, locale)}.`,
-    requiresPreApproval ? "Prior approval is required before receiving the service." : "The policy lookup does not require prior approval."
+  const status: CoreReplyBlock = {
+    id: "status",
+    plain: arabic ? `${serviceName}: الخدمة ${isCoveredByPolicy ? "مغطّاة" : "غير مغطّاة"} حسب نتيجة الوثيقة.` :
+      `${serviceName}: ${isCoveredByPolicy ? "Covered" : "Not covered"} according to the policy lookup.`,
+    conversational: arabic ? `حسب نتيجة الوثيقة، خدمة ${serviceName} ${isCoveredByPolicy ? "متغطية" : "مش متغطية"}.` :
+      `According to the policy lookup, ${serviceName} is ${isCoveredByPolicy ? "covered" : "not covered"}.`
+  };
+  const limit: CoreReplyBlock = { id: "sublimit", plain: sublimit };
+  if (!isCoveredByPolicy) return [status, limit];
+
+  const copay = `${number(copayPercent)}%`;
+  const balance = money(individualRemainingAmount, locale);
+  const facts: CoreReplyBlock[] = [
+    status,
+    {
+      id: "copay", plain: arabic ? `نسبة تحمل الخدمة ${copay}.` : `Service copay: ${copay}.`,
+      conversational: arabic ? `بالنسبة للخدمة دي، نسبة التحمل ${copay}.` : `The co-pay for this service is ${copay}.`
+    },
+    {
+      id: "balance",
+      plain: arabic ? `الرصيد الفردي المتبقي خلال مدة الوثيقة السنوية ${balance}.` :
+        `Individual remaining balance for the annual policy period: ${balance}.`,
+      conversational: arabic ? `فاضل لك ${balance} من رصيدك الفردي خلال مدة الوثيقة السنوية.` :
+        `You have ${balance} left in your individual balance for the annual policy period.`
+    },
+    {
+      id: "approval",
+      plain: arabic
+        ? requiresPreApproval ? "موافقة مسبقة مطلوبة قبل تقديم الخدمة." : "نتيجة الوثيقة لا تشترط موافقة مسبقة."
+        : requiresPreApproval ? "Prior approval is required before receiving the service." : "The policy lookup does not require prior approval.",
+      conversational: arabic
+        ? requiresPreApproval ? "الخدمة دي لازم لها موافقة مسبقة قبل ما تتقدم." : "حسب نتيجة الوثيقة، الخدمة دي مش محتاجة موافقة مسبقة."
+        : requiresPreApproval ? "You need prior approval before receiving this service." :
+          "According to the policy lookup, you don't need prior approval for this service."
+    },
+    limit
   ];
-  facts.push(sublimit);
   if (indicativeNetworkPriceEgp !== null) {
-    facts.push(arabic
-      ? `السعر الاسترشادي داخل الشبكة ${number(indicativeNetworkPriceEgp)} جنيه مصري. راجع السعر الفعلي مع مقدم الخدمة.`
-      : `Indicative network price: ${number(indicativeNetworkPriceEgp)} EGP. Confirm the actual price with the provider.`);
+    facts.push({ id: "price", plain: arabic
+      ? `السعر الاسترشادي داخل الشبكة ${money(indicativeNetworkPriceEgp, locale)}. راجع السعر الفعلي مع مقدم الخدمة.`
+      : `Indicative network price: ${money(indicativeNetworkPriceEgp, locale)}. Confirm the actual price with the provider.` });
   }
-  return facts.join(" ");
+  return facts;
+}
+
+export function renderServiceCoverage(coverage: ServiceCoverage, locale: ReplyLocale): string {
+  return joinServiceCoverageBlocks(serviceCoverageReplyBlocks(coverage, locale), locale);
+}
+
+export function joinServiceCoverageBlocks(blocks: readonly CoreReplyBlock[], locale: ReplyLocale): string {
+  const plain = blocks.map(({ plain }) => plain);
+  if (locale === "ar-EG" && blocks[1]?.id === "copay" && blocks[2]?.id === "balance") {
+    plain.splice(1, 2, `${plain[1].slice(0, -1)}، و${plain[2]}`);
+  }
+  return plain.join(" ");
 }

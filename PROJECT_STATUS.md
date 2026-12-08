@@ -4,7 +4,19 @@
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** Direct Luna and Haiku benchmark prepared locally on the Draft PR #27 base. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
+**Current milestone:** Independent review cleared the pre-benchmark snapshot for publication to Draft PR #27, and Nagy authorized the freeze. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
+
+## Care+ pre-benchmark freeze
+
+The candidate blocks a successful result on missing or invalid commercial usage. An unaccounted attempt retains its durable reservation and blocks fresh authorizations on that pilot ledger. Model and Anthropic workspace identity checks require exact matches. The disclosed conversation lane preserves the active service through portal navigation and verifies this on both adapter wires. Core distinguishes session revocation or expiry from the request deadline. FAQ clarification preserves the active context and rechecks authorization. An omitted optional example can pass composition quality scoring.
+
+Node 22.16.0 and 24.14.1 each passed 338/338 tests. Strict TypeScript 5.9.3 passed across 108 files. Both provider stubs passed the conversation, document and clinical smokes, the 33-turn disclosed conversation replay, and the 27-turn composition replay. Antigravity independently reported those results and 111/111 focused tests, 57/57 document field checks, 30/30 shadow proposals and zero external fetch calls in isolated stubs. Both commercial API contracts remain unverified live. Independent private holdout acceptance, reviewer-key security confirmation, independent resolution of two reported scanner quarantine failures and fresh Core upstream acceptance remain pending. Paid composition stays disabled. Production model selection is open. [Fingerprint comparison and evaluation gaps](docs/direct-model-benchmark.md#frozen-snapshot-fingerprints)
+
+## Care+ bounded Core reply composition
+
+The reviewed implementation builds on Draft PR #27 baseline `7857438`. The opt-in composer arranges approved bilingual clauses after a verified Core read or a deterministic clarification or FAQ decision. Caller cancellation, the original request deadline, grant revocation and earlier Core expiry bound the provider attempt. Invalid model output, transport failure and timeout have distinct outcomes. The evaluator scores model quality separately from application success. General definitions bypass service catalog search. [Composition scope and integration gates](docs/care-plus-response-composition.md)
+
+On Node 24.14.1, `node --experimental-strip-types --test tests/*.test.ts` passed 329/329. The composition stubs each passed 27/27 application turns and preserved 103/103 labeled facts with zero unauthorized or optional calls. The earlier Care+ stubs passed 30/30 turns and the disclosed V0.6 stubs passed 34/34 per transport. Strict TypeScript 5.9.3 with Node 22.19.17 declarations checked 108 files. Fresh interpretation smoke approvals require separate authorization and the frozen benchmark fingerprint. Bilingual human review and actual provider performance are pending.
 
 ## Luna and Haiku direct benchmark
 

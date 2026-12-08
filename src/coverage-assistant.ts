@@ -71,21 +71,21 @@ export class CoverageAssistant {
       return { status: 400, code: "INVALID_QUESTION", answer: replyCopy.invalidQuestion[locale] };
     }
     const message = question.trim();
-    if (requestSignal?.aborted) return chatTimeout(locale);
-    const remainingMs = this.memberAuth?.remainingSessionMs(session) ?? session.expiresAt - Date.now();
-    if (remainingMs <= 0) return verificationRequired(locale);
-    const expiry = remainingMs <= CHAT_REQUEST_TIMEOUT_MS ? AbortSignal.timeout(remainingMs) : undefined;
-    const signal = requestSignal && expiry ? AbortSignal.any([requestSignal, expiry]) : requestSignal ?? expiry;
     if (this.coreConversation) {
       if (this.inFlight.has(session)) return { status: 409, code: "CHAT_BUSY", answer: replyCopy.busy[locale] };
       this.replyLocales.set(session, locale);
       this.inFlight.add(session);
       try {
-        return await this.coreConversation.answer(session, sessionToken, message, locale, signal, choiceSetId);
+        return await this.coreConversation.answer(session, sessionToken, message, locale, requestSignal, choiceSetId, requestDeadline);
       } finally {
         this.inFlight.delete(session);
       }
     }
+    if (requestSignal?.aborted) return chatTimeout(locale);
+    const remainingMs = this.memberAuth?.remainingSessionMs(session) ?? session.expiresAt - Date.now();
+    if (remainingMs <= 0) return verificationRequired(locale);
+    const expiry = remainingMs <= CHAT_REQUEST_TIMEOUT_MS ? AbortSignal.timeout(remainingMs) : undefined;
+    const signal = requestSignal && expiry ? AbortSignal.any([requestSignal, expiry]) : requestSignal ?? expiry;
     if ((this.interpreter || this.experiment) && this.memberAuth) {
       if (this.inFlight.has(session)) {
         return { status: 409, code: "CHAT_BUSY", answer: replyCopy.busy[locale] };

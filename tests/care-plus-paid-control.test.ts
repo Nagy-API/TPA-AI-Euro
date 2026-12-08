@@ -117,18 +117,109 @@ test("smoke spending survives reopen and exhaustion rejects before dispatch", as
   assert.equal(setup.calls(), 1);
 });
 
-test("one durable attempt limit applies across authorizations even when usage is missing", async (t) => {
-  const setup = pilot(t, { smokeAttempts: 1 });
+test("an unaccounted attempt blocks new authorizations on the same ledger despite spare budget", async (t) => {
+  const setup = pilot(t, { smokeAttempts: 2 });
   setup.unknownUsage();
   const first = openPaidEvaluation(setup.approve("first"));
-  await first.provider.infer(request, signal());
-  assert.equal(first.stopReason(), "PAID_ATTEMPT_INCOMPLETE");
+  await assert.rejects(first.provider.infer(request, signal()), /OPENAI_UNEXPECTED_USAGE/u);
+  assert.ok(first.stopReason());
   first.finish(true);
-  const second = openPaidEvaluation(setup.approve("second"));
-  await assert.rejects(second.provider.infer(request, signal()), /PAID_BUDGET_EXHAUSTED/u);
-  second.finish(false);
+  assert.throws(() => openPaidEvaluation(setup.approve("second")), /PAID_USAGE_RECONCILIATION_REQUIRED/u);
   assert.equal(setup.calls(), 1);
   assert.match(readFileSync(setup.ledger, "utf8"), /"passed":false/u);
+});
+
+test("both approved adapters reject missing, null and malformed accounting before returning a result", async (t) => {
+  for (const vendor of ["openai", "anthropic"] as const) {
+    for (const kind of ["missing", "null", "malformed", "valid"] as const) {
+      const setup = pilot(t);
+      const options = vendor === "openai" ? setup.approve("accounting") : setup.approveAnthropic("accounting");
+      const events: Parameters<Open["onAttempt"]>[0][] = [];
+      const run = openPaidEvaluation({ ...options, onAttempt: (event) => events.push(event), async fetcher(url, init) {
+        const result = await options.fetcher(url, init);
+        const body = await result.json() as Record<string, unknown>;
+        if (kind === "missing") delete body.usage;
+        if (kind === "null") body.usage = null;
+        if (kind === "malformed") body.usage = { input_tokens: 30, output_tokens: "12" };
+        return Response.json(body, { headers: result.headers });
+      } });
+      if (kind === "valid") {
+        assert.deepEqual(await run.provider.infer(request, signal()), { intent: "policy-fact", tool: "policy", argument: "tierName" });
+        assert.equal(run.stopReason(), undefined);
+        assert.equal(events[0]?.outcome, "completed");
+        assert.ok(events[0]?.usage);
+      } else {
+        await assert.rejects(run.provider.infer(request, signal()), /USAGE/u);
+        assert.equal(events[0]?.outcome, "failed");
+        assert.equal(events[0]?.usage, undefined);
+        assert.ok(run.stopReason());
+        await assert.rejects(run.provider.infer(request, signal()), /PAID_RUN_UNAVAILABLE|OPENAI_BUDGET_EXHAUSTED/u);
+      }
+      run.finish(true);
+      const rows = readFileSync(setup.ledger, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+      assert.equal(rows.filter((row) => row.event === "reserve").length, 1);
+      assert.ok(rows.find((row) => row.event === "reserve").nanos > 0);
+      assert.equal(rows.at(-1).passed, kind === "valid");
+      assert.equal(setup.calls(), 1);
+    }
+  }
+});
+
+test("commercial identity checks reject unconfirmed Anthropic workspaces and model aliases for both providers", async (t) => {
+  const scenarios = [
+    ["anthropic", "missing-workspace"], ["anthropic", "wrong-workspace"],
+    ["anthropic", "alias"], ["openai", "alias"]
+  ] as const;
+  for (const [vendor, mismatch] of scenarios) {
+    const setup = pilot(t);
+    const options = vendor === "openai" ? setup.approve("identity") : setup.approveAnthropic("identity");
+    const run = openPaidEvaluation({ ...options, async fetcher(url, init) {
+      const response = await options.fetcher(url, init);
+      const body = await response.json() as Record<string, unknown>;
+      const headers = new Headers(response.headers);
+      if (mismatch === "missing-workspace") headers.delete("anthropic-workspace-id");
+      if (mismatch === "wrong-workspace") headers.set("anthropic-workspace-id", "wrkspc_other_fixture");
+      if (mismatch === "alias") body.model = String(body.model) + "-alias";
+      return Response.json(body, { headers });
+    } });
+    await assert.rejects(run.provider.infer(request, signal()), mismatch === "alias" ? /MODEL/u : /TRANSPORT/u);
+    assert.ok(run.stopReason());
+    run.finish(true);
+    assert.equal(setup.calls(), 1);
+    assert.match(readFileSync(setup.ledger, "utf8").trimEnd().split("\n").at(-1) ?? "", /"passed":false/u);
+  }
+});
+
+test("composition cannot reserve a commercial call and an aborted request keeps its reservation until settlement", async (t) => {
+  const setup = pilot(t);
+  const entered = Promise.withResolvers<void>();
+  const settle = Promise.withResolvers<void>();
+  const events: Parameters<Open["onAttempt"]>[0][] = [];
+  const controller = new AbortController();
+  const run = openPaidEvaluation({ ...setup.approveAnthropic("settlement"), onAttempt: (event) => events.push(event),
+    async fetcher(_url, init) {
+      entered.resolve();
+      await settle.promise;
+      init?.signal?.throwIfAborted();
+      return assert.fail("Expected cancelled transport");
+    }
+  });
+  await assert.rejects(run.provider.infer({ ...request, stage: "compose" }, signal()), /WORKLOAD_NOT_APPROVED/u);
+  assert.doesNotMatch(readFileSync(setup.ledger, "utf8"), /"event":"reserve"/u);
+  const rejected = assert.rejects(run.provider.infer(request, controller.signal), /ABORTED/u);
+  await entered.promise;
+  try {
+    controller.abort();
+    assert.throws(() => run.finish(false), /PAID_RUN_UNAVAILABLE/u);
+    await assert.rejects(run.provider.infer(request, signal()), /PAID_RUN_UNAVAILABLE/u);
+    assert.equal(events.length, 0);
+  } finally { settle.resolve(); }
+  await rejected;
+  assert.equal(events[0]?.outcome, "aborted");
+  run.finish(true);
+  const ledger = readFileSync(setup.ledger, "utf8");
+  assert.equal(ledger.match(/"event":"reserve"/gu)?.length, 1);
+  assert.match(ledger.trimEnd().split("\n").at(-1) ?? "", /"passed":false/u);
 });
 
 test("holdout requires a passed smoke on the same project, model, benchmark and pricing", async (t) => {

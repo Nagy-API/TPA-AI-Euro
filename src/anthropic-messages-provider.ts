@@ -1,7 +1,7 @@
 import { readInferenceJson } from "./infrastructure/read-inference-json.ts";
 import { IMAGE_UNITS, MAX_TEXT_UNITS, USD_NANOS, matchesSchema, nonnegativeInteger, safeRequestId, validateInference,
   type CommercialAttempt, type InferencePrice, type InferenceUsage } from "./infrastructure/structured-inference.ts";
-import { InferenceDeadlineError, type ConversationProvider, type InferenceRequest } from "./ports/conversation-inference.ts";
+import { InferenceDeadlineError, InvalidInferenceOutputError, type ConversationProvider, type InferenceRequest } from "./ports/conversation-inference.ts";
 import { isRecord } from "./record-validation.ts";
 
 export const HAIKU_MODEL = "claude-haiku-5-5";
@@ -16,7 +16,8 @@ function parseUsage(value: unknown, price: InferencePrice, maxInput: number, max
   const writes = value.cache_creation_input_tokens ?? 0;
   const thinking = isRecord(details) ? details.thinking_tokens : undefined;
   if (!nonnegativeInteger(uncached) || !nonnegativeInteger(output) || !nonnegativeInteger(cached) ||
-      !nonnegativeInteger(writes) || (thinking != null && (!nonnegativeInteger(thinking) || thinking > output)) ||
+      !nonnegativeInteger(writes) || details != null && !isRecord(details) ||
+      (thinking != null && (!nonnegativeInteger(thinking) || thinking > output)) ||
       value.service_tier !== "standard" || ![undefined, null, "standard"].includes(value.speed as string) ||
       ![undefined, null, "global"].includes(value.inference_geo as string) ||
       tools != null && (!isRecord(tools) || Object.values(tools).some((count) => count !== 0))) {
@@ -24,9 +25,15 @@ function parseUsage(value: unknown, price: InferencePrice, maxInput: number, max
   }
   const input = uncached + cached + writes;
   if (input > maxInput || output > maxOutput) throw new Error("ANTHROPIC_UNEXPECTED_USAGE");
-  const short = isRecord(creation) ? creation.ephemeral_5m_input_tokens : undefined;
-  const long = isRecord(creation) ? creation.ephemeral_1h_input_tokens : undefined;
-  const shortWrites = nonnegativeInteger(short) && nonnegativeInteger(long) && short + long === writes ? short : 0;
+  let shortWrites = 0;
+  if (creation != null) {
+    if (!isRecord(creation)) throw new Error("ANTHROPIC_INVALID_USAGE");
+    const { ephemeral_5m_input_tokens: short, ephemeral_1h_input_tokens: long } = creation;
+    if (!nonnegativeInteger(short) || !nonnegativeInteger(long) || short + long !== writes) {
+      throw new Error("ANTHROPIC_INVALID_USAGE");
+    }
+    shortWrites = short;
+  }
   return { input, cached, cacheWritten: writes, output, reasoning: typeof thinking === "number" ? thinking : undefined,
     cost: uncached * price.input + cached * price.cached + shortWrites * price.write30m +
       (writes - shortWrites) * price.write12h + output * price.output };
@@ -45,7 +52,7 @@ function outputValue(response: Record<string, unknown>, schema: object): unknown
     if (!matchesSchema(value, schema)) throw new Error();
     return value;
   } catch {
-    throw new Error("ANTHROPIC_INVALID_OUTPUT");
+    throw new InvalidInferenceOutputError("ANTHROPIC_INVALID_OUTPUT");
   }
 }
 

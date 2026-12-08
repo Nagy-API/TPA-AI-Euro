@@ -1,7 +1,7 @@
 import { readInferenceJson } from "./infrastructure/read-inference-json.ts";
 import { IMAGE_UNITS, MAX_TEXT_UNITS, USD_NANOS, matchesSchema, nonnegativeInteger, safeRequestId, validateInference,
   type CommercialAttempt, type InferencePrice, type InferenceUsage } from "./infrastructure/structured-inference.ts";
-import { InferenceDeadlineError, type ConversationProvider, type InferenceRequest } from "./ports/conversation-inference.ts";
+import { InferenceDeadlineError, InvalidInferenceOutputError, type ConversationProvider, type InferenceRequest } from "./ports/conversation-inference.ts";
 import { isRecord } from "./record-validation.ts";
 
 export const OPENAI_MODEL = "gpt-6.2-sol";
@@ -70,7 +70,7 @@ function outputValue(response: Record<string, unknown>): unknown {
   try {
     return JSON.parse(content.text) as unknown;
   } catch {
-    throw new Error("OPENAI_INVALID_OUTPUT");
+    throw new InvalidInferenceOutputError("OPENAI_INVALID_OUTPUT");
   }
 }
 
@@ -190,7 +190,7 @@ export class OpenAIResponsesProvider implements ConversationProvider {
         usage = undefined;
         throw new Error("OPENAI_UNEXPECTED_USAGE");
       }
-      if (reported != null && !usage) {
+      if (!usage) {
         this.stopReason = "invalid-usage";
         throw new Error("OPENAI_UNEXPECTED_USAGE");
       }
@@ -202,7 +202,7 @@ export class OpenAIResponsesProvider implements ConversationProvider {
         throw new Error("OPENAI_INCOMPLETE");
       }
       const value = outputValue(response);
-      if (!matchesSchema(value, schema)) throw new Error("OPENAI_INVALID_OUTPUT");
+      if (!matchesSchema(value, schema)) throw new InvalidInferenceOutputError("OPENAI_INVALID_OUTPUT");
       outcome = "completed";
       return value;
     } finally {

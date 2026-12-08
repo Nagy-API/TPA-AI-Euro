@@ -20,3 +20,5 @@ export interface ConversationProvider {
 }
 
 export class InferenceDeadlineError extends Error {}
+/** The provider returned an attempt, but its generated output failed validation. */
+export class InvalidInferenceOutputError extends Error {}

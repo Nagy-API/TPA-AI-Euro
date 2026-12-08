@@ -173,7 +173,8 @@ export async function runBenchmark(scenarios: readonly Scenario[], { candidate, 
       previous = turn.question;
       choices = reply.choices?.services.map(({ serviceCode, serviceName }) => serviceCode + " " + serviceName);
       if (reply.code === "COVERAGE_RESULT") activeService = selectedService();
-      if (!reply.code.startsWith("MEMBER_") && !reply.code.startsWith("POLICY_") && reply.code !== "COVERAGE_RESULT") {
+      if (!reply.code.startsWith("MEMBER_") && !reply.code.startsWith("POLICY_") &&
+          reply.code !== "COVERAGE_RESULT" && reply.code !== "PORTAL_NAVIGATION") {
         activeService = undefined;
       }
       if (stopped) break;

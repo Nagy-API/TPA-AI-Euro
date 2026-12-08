@@ -31,7 +31,7 @@ type Approval = {
 };
 type Run = { event: "start"; runId: string; candidate: string; phase: Phase; approvalSha256: string; setupSha256: string };
 type Reservation = { event: "reserve"; runId: string; nanos: number };
-type Finish = { event: "finish"; runId: string; passed: boolean };
+type Finish = { event: "finish"; runId: string; passed: boolean; usageUnavailable?: true };
 type Entry = Run | Reservation | Finish;
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -140,7 +140,8 @@ function readJournal(path: string, pilotSha256: string, limits: Limits): Entry[]
         "INVALID_LEDGER");
       assertCapacity(entries, current, limits, row.nanos);
     } else {
-      assert(row.event === "finish" && current?.runId === row.runId && typeof row.passed === "boolean", "INVALID_LEDGER");
+      assert(row.event === "finish" && current?.runId === row.runId && typeof row.passed === "boolean" &&
+        (row.usageUnavailable === undefined || row.usageUnavailable === true && !row.passed), "INVALID_LEDGER");
       current = undefined;
     }
     entries.push(row as Entry);
@@ -208,6 +209,7 @@ export function openPaidEvaluation(options: {
   let inFlight = false;
   let closed = false;
   let dispatched = 0;
+  let usageUnavailable = false;
   const { asOf, source, nanosPerToken: { input, cached, write30m, write12h, output } } = approval.pricing;
   const run: Run = { event: "start", runId: approval.runId, candidate: approval.model, phase,
     approvalSha256: env.CARE_PLUS_APPROVAL_SHA256!,
@@ -215,6 +217,7 @@ export function openPaidEvaluation(options: {
       asOf, source, input, cached, write30m, write12h, output])) };
   try {
     const entries = readJournal(pilot.ledger, pilot.sha, pilot.limits);
+    assert(!entries.some((entry) => entry.event === "finish" && entry.usageUnavailable), "PAID_USAGE_RECONCILIATION_REQUIRED");
     assert(!entries.some((entry) => entry.runId === run.runId), "RUN_AUTHORIZATION_ALREADY_USED");
     if (phase !== "smoke") {
       const successful = new Set(entries.flatMap((entry) => entry.event === "finish" && entry.passed ? [entry.runId] : []));
@@ -253,6 +256,7 @@ export function openPaidEvaluation(options: {
         }
       },
       onAttempt(attempt) {
+        if (!attempt.usage) usageUnavailable = true;
         if (attempt.outcome !== "completed" || !attempt.usage) fatal ??= "PAID_ATTEMPT_INCOMPLETE";
         onAttempt(attempt);
       }
@@ -275,7 +279,7 @@ export function openPaidEvaluation(options: {
         closed = true;
         // If persisting the close fails, retain the lock for operator reconciliation.
         writeDurably(pilot.ledger, { event: "finish", runId: run.runId,
-          passed: passed && dispatched > 0 && !fatal && !stopReason() }, "a");
+          passed: passed && dispatched > 0 && !fatal && !stopReason(), ...(usageUnavailable ? { usageUnavailable: true } : {}) }, "a");
         unlock();
       }
     };

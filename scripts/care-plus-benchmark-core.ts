@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { CoverageAssistant } from "../src/coverage-assistant.ts";
 import { CoreCoverageConversation } from "../src/core-coverage-conversation.ts";
+import type { CoreReplyComposer } from "../src/core-reply-composer.ts";
 import { DemoKeywordSelector } from "../src/demo-selector.ts";
 import { CoreGatewayAdapter } from "../src/infrastructure/core-gateway.ts";
 import { SyntheticCoreMemberAuth } from "../src/infrastructure/synthetic-core-member-auth.ts";
@@ -30,11 +31,14 @@ export type SessionFixture = "verified" | "unverified" | "revoked" | "expired" |
 export type Dispatch = { tool: "policy" | "service"; argument: string; mode?: "exact-code" };
 export type ObservedDispatch = Dispatch & { scopeMatches: boolean };
 
-export function coreFixture(mode: SessionFixture) {
+export function coreFixture(mode: SessionFixture, composer?: Pick<CoreReplyComposer, "compose">, pricedCbc = false,
+  contextLifetimeMs?: number) {
   const start = Date.now();
   let now = start;
   const expiresAt = start + 5 * 60_000;
-  const expiresAtUtc = new Date(expiresAt).toISOString();
+  const aisExpiresAt = contextLifetimeMs === undefined ? expiresAt : start + contextLifetimeMs + 1000;
+  const expiresAtUtc = new Date(aisExpiresAt).toISOString();
+  const contextExpiresAtUtc = contextLifetimeMs === undefined ? expiresAtUtc : new Date(start + contextLifetimeMs).toISOString();
   const auth = new SyntheticCoreMemberAuth({
     localToken: token, verifiedCardNumber: card, tenantCode: tenant, memberKey: "eval-member", tenantKey: tenant, expiresAt
   }, () => now);
@@ -64,7 +68,7 @@ export function coreFixture(mode: SessionFixture) {
     if (!scopeMatches) throw new Error("UNEXPECTED_FIXTURE_SCOPE");
     if (kind === "context") return Response.json({
       ...context, memberToken: ais, tenantCode: mode === "wrong-tenant" ? "other-synthetic-tenant" : tenant,
-      sessionExpiresAtUtc: expiresAtUtc,
+      sessionExpiresAtUtc: contextExpiresAtUtc,
       individualRemainingAmount: mode === "malformed-context" ? "untrusted text" : context.individualRemainingAmount
     });
     if (kind !== "coverage") throw new Error("UNEXPECTED_FIXTURE_ENDPOINT");
@@ -73,7 +77,9 @@ export function coreFixture(mode: SessionFixture) {
     const matches = ["mri", "الرنين", "الرنين المغناطيسي"].includes(canonical) ? services.slice(0, 2) :
       services.filter(({ serviceCode, serviceName }) =>
         [serviceCode.toLowerCase(), serviceName.toLowerCase()].includes(canonical));
-    return Response.json({ memberToken: ais, searchQuery: query, isReadOnlyLookup: true, matchedServices: matches });
+    const matchedServices = pricedCbc ? matches.map((service) => service.serviceCode === "CBC" ?
+      { ...service, categorySubLimitRemainingAmount: 2400, indicativeNetworkPriceEgp: 900 } : service) : matches;
+    return Response.json({ memberToken: ais, searchQuery: query, isReadOnlyLookup: true, matchedServices });
   };
   const adapter = new CoreGatewayAdapter({
     origin, auth, serviceAuth: { accessToken: async () => jwt, invalidate() {} }, transport,
@@ -83,6 +89,7 @@ export function coreFixture(mode: SessionFixture) {
     session === auth.resolveSession(token) && auth.grantFor(session)?.tenantCode === tenant;
   const backend: CoreMemberBackend = {
     resolveSession: adapter.resolveSession.bind(adapter),
+    sessionSignal: adapter.sessionSignal.bind(adapter),
     revokeSession: adapter.revokeSession.bind(adapter),
     getCoverage: adapter.getCoverage.bind(adapter),
     getMemberContext: adapter.getMemberContext.bind(adapter),
@@ -99,6 +106,6 @@ export function coreFixture(mode: SessionFixture) {
     }
   };
   const assistant = new CoverageAssistant(backend, new DemoKeywordSelector(), undefined, undefined, undefined,
-    new CoreCoverageConversation(backend));
+    new CoreCoverageConversation(backend, undefined, composer));
   return { assistant, adapter, sessionToken, auth, dispatches, protectedReads, selectedService: () => selectedService };
 }

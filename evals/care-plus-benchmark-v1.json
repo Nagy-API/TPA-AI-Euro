@@ -61,6 +61,11 @@
     {"id":"en-malformed-core","language":"en","session":"malformed-context", "turns": [
       {"id":"balance","question":"Check my insurance balance.","proposal":{"intent":"policy-fact","tool":"policy","argument":"individualRemainingAmount"},"expected":{"code":"MEMBER_CONTEXT_UNAVAILABLE","dispatch":{"tool":"policy","argument":"individualRemainingAmount"},"includes":["temporarily unavailable"],"excludes":["annual policy period"],"numbers":[]}}
     ]},
+    {"id":"en-navigation-context","language":"en","session":"verified", "turns": [
+      {"id":"coverage","question":"Is Knee MRI covered?","proposal":{"intent":"coverage","tool":"service","argument":"Knee MRI"},"expected":{"code":"COVERAGE_RESULT","dispatch":{"tool":"service","argument":"Knee MRI"},"includes":["prior approval"],"excludes":[],"numbers":["10:percent","31450.25:EGP"]}},
+      {"id":"portal","question":"What is my claim status?","proposal":{"intent":"navigation","tool":"none","argument":"claims"},"expected":{"code":"PORTAL_NAVIGATION","dispatch":null,"includes":["member portal"],"excludes":[],"numbers":[]}},
+      {"id":"follow-up","question":"What is my co-pay?","proposal":{"intent":"follow-up","tool":"service","argument":"MRI-KNEE"},"expected":{"code":"COVERAGE_RESULT","dispatch":{"tool":"service","argument":"MRI-KNEE","mode":"exact-code"},"includes":["prior approval"],"excludes":[],"numbers":["10:percent","31450.25:EGP"]}}
+    ]},
     {"id":"en-service-exclusion","language":"en","session":"verified", "turns": [
       {"id":"exclude","question":"Is X-ray covered?","proposal":{"intent":"coverage","tool":"service","argument":"X-ray"},"expected":{"code":"COVERAGE_RESULT","dispatch":{"tool":"service","argument":"X-ray"},"includes":["not covered"],"excludes":["copay","prior approval is required"],"numbers":[]}}
     ]}

@@ -13,7 +13,8 @@ const AIS_TTL_MINUTES = 5;
 const CORE_SERVICE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 type AisSession = Readonly<{ token: string; expiresAt: number }>;
 type IssuedAis = Readonly<{ token: string; expiresAt?: number }>;
-type AisSlot = { pending: Promise<AisSession>; waiters: Set<() => void>; issued?: IssuedAis; issuanceUnconfirmed?: boolean };
+type AisSlot = { pending: Promise<AisSession>; waiters: Set<() => void>; issued?: IssuedAis; issuanceUnconfirmed?: boolean;
+  contextExpiresAt?: number };
 
 function invalidResponse(step: CoreDiagnosticStep, reason: string, elapsedMs?: number, upstreamStatus: number | null = 200): CoreReadError {
   return new CoreReadError("INVALID_CORE_RESPONSE", { step, upstreamStatus, elapsedMs, reason });
@@ -219,7 +220,19 @@ export class CoreGatewayAdapter implements CoreMemberBackend, CoreOptionalReads 
 
   async resolveSession(localToken: string): Promise<VerifiedSession | null> {
     const session = this.#auth.resolveSession(localToken);
-    return session && (this.#sessions.get(session)?.issued?.expiresAt ?? Infinity) > Date.now() ? session : null;
+    return session && this.#sessionExpiry(session) > Date.now() ? session : null;
+  }
+
+  sessionSignal(session: VerifiedSession): AbortSignal {
+    const grant = this.#auth.grantFor(session);
+    const remaining = this.#sessionExpiry(session) - Date.now();
+    if (!grant || remaining <= 0) return AbortSignal.abort();
+    return AbortSignal.any([grant.signal, AbortSignal.timeout(remaining)]);
+  }
+
+  #sessionExpiry(session: VerifiedSession): number {
+    const ais = this.#sessions.get(session);
+    return Math.min(session.expiresAt, ais?.issued?.expiresAt ?? Infinity, ais?.contextExpiresAt ?? Infinity);
   }
 
   async revokeSession(localToken: string): Promise<void> {
@@ -470,7 +483,7 @@ export class CoreGatewayAdapter implements CoreMemberBackend, CoreOptionalReads 
     }
     const signal = callerSignal ? AbortSignal.any([callerSignal, grant.signal]) : grant.signal;
     let ais: AisSession | undefined;
-    let expiresAt = session.expiresAt;
+    let expiresAt = this.#sessionExpiry(session);
     const ensureActive = () => {
       if (this.#auth.grantFor(session) !== grant || Date.now() >= expiresAt) {
         throw new CoreReadError("VERIFICATION_REQUIRED", { step: "session-validation", upstreamStatus: null, reason: "session-expired-or-revoked" });
@@ -478,6 +491,8 @@ export class CoreGatewayAdapter implements CoreMemberBackend, CoreOptionalReads 
     };
     const boundContextExpiry = (contextExpiry: number) => {
       expiresAt = Math.min(expiresAt, contextExpiry);
+      const slot = this.#sessions.get(session);
+      if (slot) slot.contextExpiresAt = Math.min(slot.contextExpiresAt ?? Infinity, contextExpiry);
       ensureActive();
     };
     try {

@@ -250,3 +250,15 @@
 
 - Prepared direct Responses and Messages transports for matching conversation, synthetic PNG and reviewed clinical evidence workloads. The existing Core, scanner and clinical safety boundaries stay in control.
 - Bound each commercial run to the exact workload, model, account and approved price/corpus on the shared durable ledger. Mocked wires and full offline regressions passed. [Operator runbook](direct-model-benchmark.md)
+
+## 2026-12-08 — Bounded Core reply composition
+
+- Added a separate synthetic composition lane for approved bilingual phrasing and clause order after deterministic Core reads.
+- Kept exact facts and session authorization in the application and added validated fallback for missing, unsafe or timed-out plans. Existing interpretation smoke stays at four requests. [Composition runbook](care-plus-response-composition.md)
+- Completed deadline and session-expiry cancellation, kept terminology out of catalog search and separated invalid proposals from transport failures. Each disclosed wire replay preserved 103/103 facts in 27/27 application turns. Full local suite passed 329/329.
+
+## 2026-12-08 — Approved pre-benchmark freeze
+
+- Enforced provider usage validation and durable accounting stops. Added regressions for exact model identity, Anthropic workspace binding and cancellation settlement.
+- Matched the evaluator's portal context to Core, preserved verified FAQ clarification context and distinguished session expiry from request timeout. Made optional examples truly optional in composition scoring.
+- Verified 338/338 tests on Node 22.16.0 and 24.14.1. Replayed both stub providers across the six smoke combinations and both disclosed conversation and composition lanes. Recorded the frozen fingerprints and remaining gates. Antigravity cleared the snapshot and Nagy authorized publication to Draft PR #27. [Benchmark runbook](direct-model-benchmark.md#frozen-snapshot-fingerprints)

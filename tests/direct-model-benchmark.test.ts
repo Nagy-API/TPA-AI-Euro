@@ -90,6 +90,10 @@ test("Haiku rejects wrong model, paid tier, token overrun, incomplete output, ex
     content: [{ type: "text", text: JSON.stringify(valid) }] };
   for (const override of [
     { model: "other-model" }, { usage: { ...usage, service_tier: "priority" } }, { usage: null },
+    { usage: { ...usage, output_tokens_details: "malformed" } },
+    { usage: { ...usage, cache_creation: { ephemeral_5m_input_tokens: 12, ephemeral_1h_input_tokens: 3 } } },
+    { usage: { ...usage, cache_creation_input_tokens: 1,
+      cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 2 } } },
     { usage: { ...usage, output_tokens: 257 } }, { stop_reason: "max_tokens" }, { stop_reason: "refusal" },
     { content: [...good.content, { type: "tool_use" }] }, { content: [{ type: "text", text: '{"extra":true}' }] }
   ]) {
@@ -116,10 +120,10 @@ test("direct CLI replays all three workloads on both synthetic wires without glo
       const summary = rows.at(-1);
       assert.equal(summary.pass, true);
       if (workload === "conversation") {
-        assert.equal(summary.appPasses, 30);
+        assert.equal(summary.appPasses, 33);
         assert.equal(summary.optional, 0);
         assert.equal(summary.unauthorized, 0);
-        assert.equal(summary.inference.argumentExact, 27);
+        assert.equal(summary.inference.argumentExact, 30);
       } else if (workload === "document") {
         assert.equal(summary.totals.exactMatches, 57);
         assert.equal(summary.totals.unsupportedExtractions, 0);

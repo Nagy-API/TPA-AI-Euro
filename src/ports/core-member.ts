@@ -62,6 +62,7 @@ export type ServiceLookup =
   | Readonly<{ kind: "unknown" }>;
 
 export interface CoreMemberBackend extends TpaBackend {
+  sessionSignal?(session: VerifiedSession): AbortSignal | undefined;
   getMemberContext(session: VerifiedSession, signal?: AbortSignal): Promise<MemberContext>;
   getMemberPolicyFact<F extends MemberPolicyField>(session: VerifiedSession, field: F, signal?: AbortSignal): Promise<MemberPolicyFacts[F] | null>;
   estimateCategoryCoverage(session: VerifiedSession, estimate: CategoryEstimateRequest, signal?: AbortSignal): Promise<CategoryEstimate>;
