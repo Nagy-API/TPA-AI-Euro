@@ -90,11 +90,7 @@ function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function run(args: string[]) {
-  const [mode, ...extra] = args;
-  if ((mode !== "--fixture" && mode !== "--live-local") || extra.length || process.env.NODE_ENV === "production") {
-    throw new Error("Usage: npm run eval:scanner -- --fixture|--live-local");
-  }
+export async function loadDocumentCases() {
   const dir = new URL("../evals/document-scanner/", import.meta.url);
   const bytes = await readFile(new URL("cases.json", dir));
   const cases = JSON.parse(bytes.toString("utf8")) as unknown;
@@ -107,6 +103,15 @@ async function run(args: string[]) {
     if (sha256(png) !== item.sha256) throw new Error("EVALUATION_IMAGE_HASH_MISMATCH");
     return png;
   }));
+  return { bytes, cases, inputs };
+}
+
+async function run(args: string[]) {
+  const [mode, ...extra] = args;
+  if ((mode !== "--fixture" && mode !== "--live-local") || extra.length || process.env.NODE_ENV === "production") {
+    throw new Error("Usage: npm run eval:scanner -- --fixture|--live-local");
+  }
+  const { bytes, cases, inputs } = await loadDocumentCases();
   const live = mode === "--live-local";
   const ollama = live ? new OllamaOcr() : undefined;
   const results: Array<{

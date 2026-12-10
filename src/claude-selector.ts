@@ -10,7 +10,8 @@ export class ClaudeIntentSelector implements CoverageIntentSelector {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly fetcher: typeof fetch;
-  constructor(apiKey: string, model: string, fetcher: typeof fetch = fetch) {
+  constructor(apiKey: string, model: string, fetcher: typeof fetch) {
+    if (typeof fetcher !== "function") throw new Error("CLAUDE_TRANSPORT_REQUIRED");
     this.apiKey = apiKey;
     this.model = model;
     this.fetcher = fetcher;
@@ -21,6 +22,7 @@ export class ClaudeIntentSelector implements CoverageIntentSelector {
     const timeout = AbortSignal.timeout(12_000);
     const response = await this.fetcher("https://api.anthropic.com/v1/messages", {
       method: "POST",
+      redirect: "error",
       headers: {
         "x-api-key": this.apiKey,
         "anthropic-version": "2023-06-01",

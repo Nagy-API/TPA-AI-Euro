@@ -176,3 +176,120 @@
 - Published the integrated baseline as [Draft PR #25](https://github.com/Nagy-API/TPA-AI-Euro/pull/25). Hosted offline tests and docs checks passed.
 - Separated the conversational inference port from Hub and shared HTTP transport code. Composed the existing local providers at Web and WhatsApp startup and covered provider substitution, closed startup and safe turn failures. [Composition decision](decisions/0007-conversation-inference-composition.md)
 - Independently re-ran the baseline and layered checkpoint offline and confirmed the provider boundary and synthetic scope. Recorded the Core contract and cancellation approval gates.
+
+## 2026-11-29 — TPA Care+ SRS alignment review draft
+
+- Reviewed the SRS, simulated journeys, current repository, Draft PR stack and hosted checks. Recorded [current-state evidence and traceability](care-plus-srs-audit.md).
+- Drafted the [AI architecture](care-plus-target-architecture.md), [Core, channel and clinical integration contracts](care-plus-api-proposals.md) and [evaluation, ownership, roadmap and agent handoffs](care-plus-execution-plan.md). Implementation and stakeholder decisions are pending review.
+
+## 2026-11-29 — V0.6 benefit follow-up correction candidate
+
+- Resolve bounded Arabic and English questions about co-pay, remaining limit and prior approval from the active verified service. Reuse fresh backend facts and preserve the existing approval wording without provider calls for these turns.
+- Reproduce the disclosed grounding abstention offline and test negation, alternate procedures, expiry, authorization and unsupported purposes. Keep the published PR in Draft while the local candidate is reviewed.
+
+## 2026-11-30 — Care+ consolidation checkpoints
+
+- Published the verified benefit follow-up fix `2b8fb71` to [Draft #22](https://github.com/Nagy-API/TPA-AI-Euro/pull/22). The offline suite passed 183/183 and both disclosed bilingual wire stubs preserved all labeled facts and scoped reads.
+- Published the existing Clinical Pre-Screening V0.1 commit `a670c80` as [Draft #24](https://github.com/Nagy-API/TPA-AI-Euro/pull/24) on the scanner branch. The 114-test offline suite, scanner fixture replay and three synthetic clinical CLI cases passed.
+- Recorded both stacks, hosted checks and observed conflicts in [Project Status](../PROJECT_STATUS.md#care-consolidation-checkpoint). The [handoff](../HANDOFF.md#proposed-synthetic-demo-integration) specifies an offline demo sequence and its outstanding acceptance gates.
+
+## 2026-12-02 — Care+ Core gateway synthetic development integration
+
+- Added context and category estimates through the Core backend adapter and Web composition. Core mode requires an independently bound synthetic grant.
+- Added response validation and member-field projection, deadlines and cancellation, post-read grant checks, redacted diagnostics and deterministic financial text. See the [Core runbook and remaining gates](care-plus-core-contract-review.md).
+
+## 2026-12-02 — Updated AIS sessions and service-specific coverage
+
+- Updated the Core transport for ephemeral session issuance and revocation, revised context and estimate DTOs and a separate service-coverage lookup.
+- Connected Arabic and English service queries and session-scoped follow-ups to the existing Web assistant. Added the injectable staff-authentication boundary and kept live activation gated on the verified staff-login response.
+
+## 2026-12-02 — Core staff authentication and member OTP
+
+- Wired the Core staff response decoder and the real member OTP request and verify paths into synthetic Web startup. Bound each local grant to a provisioned card, subject and tenant before AIS issuance.
+- Preserved redacted responses, expiry, AIS revocation and the offline default. Documented secure local injection and the independent verifier's acceptance window.
+- Added a direct DPAPI subject handoff for Member A, tenant checks before protected reads, and focused regression coverage for AIS cleanup, bilingual service queries and category balance invariance.
+- Added safe redacted Core diagnostic reporting (`operation`, `step`, `code`, `upstreamStatus`, `elapsedMs`, `reason`) across `/v1/chat` and all Core gateway/auth boundaries, tolerated omitted optional auth display fields, sub-second context expiry rounding and case-normalized lookup echoes, gated null member tenant acceptance behind explicit `TPA_CORE_ALLOW_NULL_MEMBER_TENANT=true`, freed released logouts before active session capacity checks, and hardened `scripts/start-core-synthetic.ps1` and `scripts/validate_repository.py`.
+
+## 2026-12-03 — Synthetic Core context expiry compatibility
+
+- Replayed the live seven-digit context expiry without a timezone. The synthetic Web adapter validates it as UTC and requires equality with the issued AIS expiry at millisecond precision. Production validation requires explicit UTC.
+- Added regressions for verified context and chat, explicit UTC, invalid dates and types, expiry mismatch, session expiry, and production rejection. The [Core runbook](care-plus-core-contract-review.md#core-context-expiry-serialization-defect) records the serialization defect and the upstream correction.
+
+## 2026-12-05 — Core service coverage resolution on Draft PR #27
+
+- Verified live that Core returns multiple distinct rows for common MRI and CBC queries and returns those broader lists even when an explicit code identifies one row.
+- Resolved a unique exact code in the gateway before applying the existing coverage validation. Added regressions for the exact-code follow-up, duplicate codes and malformed selected coverage.
+- Live synthetic replay confirmed bilingual exact-code coverage, follow-ups, unknown service clarification and logout. [Sanitized evidence](care-plus-core-contract-review.md#live-service-coverage-resolution)
+
+## 2026-12-05 — Bilingual Core catalog choices
+
+- Projected authoritative service names and codes for multiple catalog matches. Added numbered Web buttons and typed selections backed by a short-lived, verified-session list. Selection and follow-ups re-read coverage by exact code.
+- Distinguished empty catalog searches from multiple matches. Verified the live Chrome workflow in both languages, including selection, follow-ups and logout.
+- Removed the timezone-free context and null member tenant fallbacks after the authorized sandbox passed with strict validation.
+
+## 2026-12-05 — Core coverage checkpoint review
+
+- Recovered the uncommitted Core diff on Draft PR #27. Fixed typed selection of displayed catalog labels and codes, enforced the earlier validated context expiry, and improved the Web handling of long lists and rejected private input.
+- Verified the complete offline suite, focused Cairo-time Core and conversation tests, strict TypeScript, and fixture browser acceptance at mobile, tablet and desktop widths. Confirmed typed auth responses from live Swagger. Fresh authenticated LAN acceptance is pending for the local operator. [Manual live acceptance](care-plus-core-contract-review.md#manual-live-acceptance)
+
+## 2026-12-05 — Operator Core coverage acceptance
+
+- Recorded the operator's live OTP, MRI and CBC choices and coverage, context switch, Core HTTP 200 reads and browser logout on `96f874b`. Independent upstream revocation evidence was recorded on 6 December. Seven focused logout and gateway tests passed with mocked Core.
+- Deferred broad catalog matches, full-summary benefit follow-ups and Swagger unavailability during the operator run. [Acceptance record and Core evidence requirements](care-plus-core-contract-review.md#operator-acceptance-on-5-december-2026)
+
+## 2026-12-05 — Core member balance and policy tier
+
+- Added bilingual chat answers for individual remaining balance and policy tier via fresh reads of the existing AIS context. Preserved service-bound limit follow-ups and validated only the field requested by each member query.
+- Recorded supported contracts and the outstanding Core dependencies for detailed member and policy data, general sublimits, provider network and claims status. [Expansion report](care-plus-core-tools.md)
+
+## 2026-12-06 — Synthetic Core integration acceptance
+
+- Combined the accepted operator Web coverage journey with an independent upstream AIS revoke and pre-expiry replay check. The upstream check used a separate synthetic session. Live acceptance of the new member tools and production gates remain open. [Acceptance record](care-plus-core-contract-review.md#independent-upstream-acceptance-on-6-december-2026)
+
+## 2026-12-07 — Care+ Phase 2A member and policy intelligence
+
+- Added scoped bilingual AIS context answers for annual limit, remaining balance, policy tier and number, medical network, membership status, default co-pay, category sub-limits and exclusions.
+- Labeled policy-period balances in EGP and kept pending service choices and active-service follow-ups available through member reads. Directed claims, pre-approvals and provider browsing to the app or member portal.
+- Added a sanitized contract fixture and regression coverage for field isolation, valid zero values, missing data, category exhaustion, explicit exclusions, response scope and cancellation. [Contract mapping and operator runbook](care-plus-phase2a.md)
+
+## 2026-12-07 — Phase 2A operator acceptance and optional reads
+
+- Recorded the 15 operator-reported synthetic Web checks, successful logout and initial OTP timeout observation. [Acceptance evidence and limits](care-plus-phase2a.md#operator-acceptance-record)
+- Prepared GPS nearest-provider and single-claim reads behind independent default-off settings, with no Web, chat or inference registration. [Activation and fixture acceptance](care-plus-optional-reads.md)
+
+## 2026-12-07 — Care+ benchmark v1
+
+- Added the disclosed bilingual Core shadow benchmark, separately frozen local holdout and shared stage telemetry for Responses and Ollama.
+- Retired legacy paid entry points. The first commercial smoke requires a dated approved manifest and an existing durable spend ledger. Validated the gate with mock transport and fake credentials. [Methodology and smoke runbook](care-plus-benchmark-v1.md)
+
+## 2026-12-08 — Direct Luna and Haiku benchmark
+
+- Prepared direct Responses and Messages transports for matching conversation, synthetic PNG and reviewed clinical evidence workloads. The existing Core, scanner and clinical safety boundaries stay in control.
+- Bound each commercial run to the exact workload, model, account and approved price/corpus on the shared durable ledger. Mocked wires and full offline regressions passed. [Operator runbook](direct-model-benchmark.md)
+
+## 2026-12-08 — Bounded Core reply composition
+
+- Added a separate synthetic composition lane for approved bilingual phrasing and clause order after deterministic Core reads.
+- Kept exact facts and session authorization in the application and added validated fallback for missing, unsafe or timed-out plans. Existing interpretation smoke stays at four requests. [Composition runbook](care-plus-response-composition.md)
+- Completed deadline and session-expiry cancellation, kept terminology out of catalog search and separated invalid proposals from transport failures. Each disclosed wire replay preserved 103/103 facts in 27/27 application turns. Full local suite passed 329/329.
+
+## 2026-12-08 — Approved pre-benchmark freeze
+
+- Enforced provider usage validation and durable accounting stops. Added regressions for exact model identity, Anthropic workspace binding and cancellation settlement.
+- Matched the evaluator's portal context to Core, preserved verified FAQ clarification context and distinguished session expiry from request timeout. Made optional examples truly optional in composition scoring.
+- Verified 338/338 tests on Node 22.16.0 and 24.14.1. Replayed both stub providers across the six smoke combinations and both disclosed conversation and composition lanes. Recorded the frozen fingerprints and remaining gates. Antigravity cleared the snapshot and Nagy authorized publication to Draft PR #27. [Benchmark runbook](direct-model-benchmark.md#frozen-snapshot-fingerprints)
+
+## 2026-12-10 — Windows diagnostic evidence ACL candidate (local)
+
+- Matched the operator helper and evidence sink on exact trusted Windows SIDs. Added Windows regressions for Everyone, ALL SERVICES and an individual service SID, plus private-directory acceptance and pre-dispatch refusal.
+
+- Added shared owner checks, Windows canonical-directory replacement checks, and rejection of occupied destination entries before creating raw evidence. Protected fixture creation and the offline acceptance procedure cover trusted ownership, untrusted owners, junctions and existing or dangling file symlinks. Managed sandbox fixture restrictions leave Windows acceptance open. [Evidence policy and procedure](direct-model-benchmark.md#proposal-diagnostics)
+
+## 2026-12-10 — Care+ sanitized evaluation checkpoint (local)
+
+- Retired raw diagnostic persistence in the operator helper and both conversation evaluation entry points. Legacy enablement is refused before dispatch or ledger activity. The checkpoint uses sanitized NDJSON comparison records and the existing approval and cumulative-ledger evidence. [Sanitized acceptance evidence](direct-model-benchmark.md#proposal-diagnostics)
+
+## Care+ sanitized checkpoint CI follow-up
+
+- Suppressed the Node experimental warning in the refusal test subprocesses so the exact stderr, exit, no-output and no-write assertions also work on Node 22.
+- Marked the seven V0.6 diagnostic evidence paths as local operator files and kept them outside the repository. The benchmark implementation and corpus retain their accepted fingerprint.

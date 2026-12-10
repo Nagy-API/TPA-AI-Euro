@@ -59,16 +59,23 @@ const COVERAGE_TOOL = {
   }
 };
 
+export type OllamaInferenceMeasurement = Readonly<{
+  model: string; digest: string; inputTokens: number | null; outputTokens: number | null;
+}>;
+
 export class OllamaCoverageIntentSelector implements CoverageIntentSelector, ConversationInterpreter, ConversationProvider {
   private readonly model: string;
   private readonly fetcher: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly onMeasuredInference?: (event: OllamaInferenceMeasurement) => void;
 
-  constructor(model: string, fetcher: typeof fetch = fetch, timeoutMs = CHAT_REQUEST_TIMEOUT_MS) {
+  constructor(model: string, fetcher: typeof fetch = fetch, timeoutMs = CHAT_REQUEST_TIMEOUT_MS,
+    onMeasuredInference?: (event: OllamaInferenceMeasurement) => void) {
     assertLocalOllamaModel(model);
     this.model = model;
     this.fetcher = fetcher;
     this.timeoutMs = timeoutMs;
+    this.onMeasuredInference = onMeasuredInference;
   }
 
   async selectCoverageIntent(question: string, requestSignal?: AbortSignal): Promise<ToolSelection> {
@@ -129,8 +136,16 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector, Con
     const signal = AbortSignal.any([requestSignal, budget]);
     let payload: unknown;
     try {
-      await this.checkLocalModel(signal);
+      const digest = await this.checkLocalModel(signal);
+      if (this.onMeasuredInference && !digest) throw new Error("OLLAMA_LOCAL_MODEL_DIGEST_MISSING");
       payload = await this.generate(messages, signal, { format: schema, maxTokens: maxOutputTokens }, 4096);
+      if (this.onMeasuredInference && digest) {
+        if (!isRecord(payload) || payload.model !== this.model) throw new Error("OLLAMA_UNEXPECTED_MODEL");
+        const count = (value: unknown) =>
+          typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+        this.onMeasuredInference({ model: this.model, digest,
+          inputTokens: count(payload.prompt_eval_count), outputTokens: count(payload.eval_count) });
+      }
     } catch (error) {
       if (budget.aborted) throw new InferenceDeadlineError();
       throw error;
@@ -151,7 +166,7 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector, Con
     return requestSignal ? AbortSignal.any([timeout, requestSignal]) : timeout;
   }
 
-  private async checkLocalModel(signal: AbortSignal): Promise<void> {
+  private async checkLocalModel(signal: AbortSignal): Promise<string | undefined> {
     const manifest = await this.read("/api/tags", { signal });
     if (!isRecord(manifest) || !Array.isArray(manifest.models)) throw new Error("OLLAMA_INVALID_RESPONSE");
     const localModel = manifest.models.find((entry: unknown) => isRecord(entry) && entry.name === this.model);
@@ -160,6 +175,7 @@ export class OllamaCoverageIntentSelector implements CoverageIntentSelector, Con
         !isRecord(localModel.details) || localModel.details.format !== "gguf") {
       throw new Error("OLLAMA_LOCAL_MODEL_UNAVAILABLE");
     }
+    return typeof localModel.digest === "string" && /^[a-f0-9]{64}$/u.test(localModel.digest) ? localModel.digest : undefined;
   }
 
   private async structuredChat(question: string, system: string, properties: Record<string, unknown>, signal: AbortSignal) {

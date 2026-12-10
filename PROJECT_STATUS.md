@@ -1,10 +1,80 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-11-30
+**Updated:** 2026-12-10
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** First layered architecture checkpoint for review against the Integrated Demo. V0.3 is the baseline on `main`.
+**Current milestone:** The independently accepted sanitized Care+ evaluation checkpoint is published on Draft PR #27, with a follow-up for CI compatibility. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
+
+## Care+ sanitized evaluation checkpoint
+
+The local checkpoint refuses raw diagnostic persistence before any provider or ledger activity. Sanitized interpretation comparisons, metering and the existing cumulative ledger remain the review evidence. The historical raw-only Windows containment checks remain unresolved. Nagy reported the independent reviewer’s PASS for the published freeze at `5e0286c`. The follow-up adjusts Node 22 test subprocess flags and documents local artifact paths. The benchmark fingerprint remains `20d13459a2e731157345f2c3bd1d87f5cfb0dbba3b2db80c584b9ed0b86ab309`. Manual Haiku testing requires separate authorization and live pilot prerequisites. [Sanitized acceptance evidence](docs/direct-model-benchmark.md#proposal-diagnostics)
+
+## Care+ pre-benchmark freeze
+
+The candidate blocks a successful result on missing or invalid commercial usage. An unaccounted attempt retains its durable reservation and blocks fresh authorizations on that pilot ledger. Model and Anthropic workspace identity checks require exact matches. The disclosed conversation lane preserves the active service through portal navigation and verifies this on both adapter wires. Core distinguishes session revocation or expiry from the request deadline. FAQ clarification preserves the active context and rechecks authorization. An omitted optional example can pass composition quality scoring.
+
+Node 22.16.0 and 24.14.1 each passed 338/338 tests. Strict TypeScript 5.9.3 passed across 108 files. Both provider stubs passed the conversation, document and clinical smokes, the 33-turn disclosed conversation replay, and the 27-turn composition replay. Antigravity independently reported those results and 111/111 focused tests, 57/57 document field checks, 30/30 shadow proposals and zero external fetch calls in isolated stubs. Both commercial API contracts remain unverified live. Independent private holdout acceptance, reviewer-key security confirmation, independent resolution of two reported scanner quarantine failures and fresh Core upstream acceptance remain pending. Paid composition stays disabled. Production model selection is open. [Fingerprint comparison and evaluation gaps](docs/direct-model-benchmark.md#frozen-snapshot-fingerprints)
+
+## Care+ bounded Core reply composition
+
+The reviewed implementation builds on Draft PR #27 baseline `7857438`. The opt-in composer arranges approved bilingual clauses after a verified Core read or a deterministic clarification or FAQ decision. Caller cancellation, the original request deadline, grant revocation and earlier Core expiry bound the provider attempt. Invalid model output, transport failure and timeout have distinct outcomes. The evaluator scores model quality separately from application success. General definitions bypass service catalog search. [Composition scope and integration gates](docs/care-plus-response-composition.md)
+
+On Node 24.14.1, `node --experimental-strip-types --test tests/*.test.ts` passed 329/329. The composition stubs each passed 27/27 application turns and preserved 103/103 labeled facts with zero unauthorized or optional calls. The earlier Care+ stubs passed 30/30 turns and the disclosed V0.6 stubs passed 34/34 per transport. Strict TypeScript 5.9.3 with Node 22.19.17 declarations checked 108 files. Fresh interpretation smoke approvals require separate authorization and the frozen benchmark fingerprint. Bilingual human review and actual provider performance are pending.
+
+## Luna and Haiku direct benchmark
+
+The Responses and Messages transports share an approved pilot ledger and paired workload cohorts for Core shadow interpretation, PNG transcription and extraction, and clinical draft evidence. Both mocked candidates passed 30/30 conversation turns, 57/57 document fields and 8/8 clinical facts. The clinical quarantine issued zero inference requests. Local verification passed 309/309 tests, strict TypeScript 5.9.3 across 104 files, docs and whitespace checks. Commercial access, actual billed usage and independent semantic review remain pending. [Operator runbook](docs/direct-model-benchmark.md)
+
+## Care+ benchmark v1
+
+The disclosed bilingual shadow evaluation runs the existing Care+ application and Core adapter against a synthetic AIS transport. OpenAI Responses and direct Ollama stubs matched all 30 application turns and 27 scripted proposals with zero unauthorized, unexpected, or optional dispatches. Paid v0.6 and Claude legacy entry points are retired. The governed OpenAI smoke was exercised with fake credentials and mocked transport. The sealed corpus, provider account, approved pricing and real-model interpretation still require operator or independent reviewer sign-off. [Benchmark evidence and runbook](docs/care-plus-benchmark-v1.md)
+
+Local verification on Node 24.14.1 passed 302/302 tests, strict TypeScript 5.9.3 across 99 files, and repository docs and whitespace checks. Historical v0.6 replays passed 34/34 turns in each stub. This work started on the Draft PR #27 baseline `642e9b41784a7ab9813f6879eb18a5254975e6fe`.
+
+## Care+ Phase 2A member and policy intelligence
+
+The existing AIS context supplies bilingual individual annual limit, remaining balance, policy tier and number, network, member status, default co-pay, category amounts and policy exclusions. Money is displayed in EGP. Typed projection and local rendering limit each response to its purpose. Policy reads preserve pending choices and the active service. Claims, pre-approvals and provider browsing use portal guidance. [Contract mapping, verification and live acceptance](docs/care-plus-phase2a.md)
+
+The operator reported that all 15 conversational checks matched the supplied contract examples and logout returned the UI to identification. OTP succeeded after an initial `CORE_TIMEOUT` at 5006 ms with no upstream HTTP status. The timeout is a reliability observation. Independent fresh Core comparison, live exhausted-balance behavior and a new upstream revocation replay are unverified for this run. [Operator evidence](docs/care-plus-phase2a.md#operator-acceptance-record)
+
+## Optional Core reads
+
+GPS nearest-provider discovery and single-claim status are server-only reads behind independent, default-off configuration. Neither is registered in Web routes, chat or LLM tools. Provider text search and single pre-approval status remain deferred. Full listings and directory browsing belong to the application. [Configuration, acceptance and orchestration handoff](docs/care-plus-optional-reads.md)
+
+## Care+ Core tools expansion
+
+The checkpoint on `codex/care-plus-core-gateway` adds bilingual chat reads for individual remaining balance and policy tier from the existing AIS context. Each answer releases one requested field after scope and expiry checks. Service-specific limits continue through the existing coverage lookup. [Capability matrix, evidence and Core team questions](docs/care-plus-core-tools.md)
+
+## Care+ live service resolution
+
+On 5 December 2026, an authorized synthetic session verified OTP, staff authentication, AIS context and service lookup. All five reported inputs dispatched coverage GETs. Core returned HTTP 200 with three distinct codes for MRI and four for CBC in Arabic and English, with no exact code or name for the common queries. The Web app returned `CLARIFICATION_NEEDED`. Exact catalog-code requests also returned broader lists with one exact code each.
+
+The browser now displays those catalog services as numbered choices with authoritative names and codes. A click, a numbered or ordinal reply, or a unique displayed name or code selects the service from a session-bound list. The exact-code read validates coverage anew. Chrome verified both languages, co-pay and preapproval follow-ups, unknown service, replacement of stale choices, and logout.
+
+The recovered synthetic LAN evidence records explicit UTC expiry and successful OTP with a matching member tenant. Both compatibility paths are retired. A fresh read of the live Swagger document confirmed typed staff login and member OTP responses. The shared authentication DTO still describes `tenantCode` as nullable. The Node decoder requires a matching non-null tenant for the Member role. See the [Core contract review](docs/care-plus-core-contract-review.md#live-service-coverage-resolution).
+
+The resumed checkpoint is based on the published Draft PR #27 head `af115a8c6e30530cb03e4b967e27893555035309`. It accepts exact displayed labels and codes within a verified pending list, fences reads by the earlier Core context expiry, keeps the top of long choice lists visible, and discards private input from the Web composer. Local checks passed on Node 24.14.1 (276 full tests and 62 focused Core and conversation tests with `TZ=Africa/Cairo`), and strict TypeScript 5.9.3 passed across 91 files. The fixture browser run verified six choices at 390×640 and bilingual MRI and CBC at 768×900 and 1440×900, with click, keyboard, typed selections, both follow-ups, safe errors and logout.
+
+On 5 December 2026, Nagy reported successful live OTP, three MRI and four CBC choices, the selected coverage and context switch, and browser logout. Core search and member context returned HTTP 200. Broad catalog matches, verbose follow-ups and Swagger unavailability during that run were deferred. On 6 December 2026, the .NET engineer independently confirmed AIS issuance, active context and revocation with HTTP 200, then rejection of reuse before expiry with HTTP 401 and an explicit revocation reason. That check used a separate synthetic session. [Operator acceptance and evidence requirements](docs/care-plus-core-contract-review.md#operator-acceptance-on-5-december-2026)
+
+## Care+ Core authentication
+
+An earlier synthetic run identified a context expiry serialization defect. The live replay confirmed explicit UTC, and current parsing requires it. [Historical wire evidence](docs/care-plus-core-contract-review.md#core-context-expiry-serialization-defect)
+
+The Web application validates the team-confirmed Core staff and OTP response fields at runtime. It issues local sessions only after verified OTP for a designated card with the exact provisioned subject and tenant. AIS issuance and context must both confirm that tenant before protected reads. The browser receives only the local bearer after verification. Failed Core requests across `/v1/chat` and the gateway routes emit redacted structured diagnostics (`operation`, `step`, `code`, `upstreamStatus`, `elapsedMs`, `reason`) to stderr without leaking secrets or substituting mock results.
+
+The patched candidate passed 270/270 offline regressions on Node.js 24.14.1. The 53 focused Core authentication and gateway tests also passed with `TZ=Africa/Cairo`. Strict TypeScript 5.9.3 passed across 91 files with ES2024, and repository documentation and fixture validation passed.
+
+Core currently trusts the AiOrchestrator service to request AIS for a verified card. Core-side Member JWT delegation and secure transport remain production gates.
+
+## Care+ Core gateway
+
+The Core adapter uses the updated OpenAPI contract for five-minute AIS issuance, scoped context, service lookup, category estimation and logout revocation. The existing Web assistant uses service-specific coverage for bounded Arabic and English questions and refreshes verified follow-ups by service code. Category estimation remains a separate typed operation with an explicit cost. The mock remains the default.
+
+The earlier publication candidate passed 245/245 offline tests on Node.js 22.16.0, including 28 Core tests. Strict TypeScript 5.9.3 checked 87 files with no diagnostics. Docs and fixture validation and Git whitespace checks passed. The later checkpoint's live results are recorded above.
+
+The updated specification documents bearer authentication, typed gateway and authentication responses, and read-only lookup and estimate flags. The ordinary entry point fails closed without confirmed service authentication. The current synthetic acceptance and remaining production gates are in the [Core runbook](docs/care-plus-core-contract-review.md).
 
 ## Care+ layered architecture
 
@@ -29,11 +99,44 @@ The integrated branch combines the verified conversation and WhatsApp checkpoint
 
 Independent conversation acceptance, live Meta/mobile acceptance, Arabic and mixed-language OCR quality, medical-lead review and signed Core contracts remain open.
 
+The previous milestone consolidated six Draft PRs across two verified synthetic stacks.
+
+## Care+ consolidation checkpoint
+
+Both stacks start at `main` commit `c5c5f4eedb5a8c9fc8ad5a9c6c089b47ca89786c`. Git ancestry and GitHub PR bases agree. GitHub reported every draft mergeable against its own base.
+
+| Draft slice | Head SHA | Base | Hosted AI tests / docs |
+| --- | --- | --- | --- |
+| [#19 Grounded conversation](https://github.com/Nagy-API/TPA-AI-Euro/pull/19) | `3507ed632bb775d30d890f5c93249a341bbe9623` | `main` | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46130960396) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46130960342) |
+| [#20 Bounded conversation](https://github.com/Nagy-API/TPA-AI-Euro/pull/20) | `834bf56b1e020b74ee10952f5c0be5cb063e6703` | #19 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46134565560) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46134565552) |
+| [#21 WhatsApp adapter](https://github.com/Nagy-API/TPA-AI-Euro/pull/21) | `d455ff865bc16eb575547f9e5e10efc75f7c833e` | #20 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46139360681) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46139360475) |
+| [#22 V0.6 Responses and follow-ups](https://github.com/Nagy-API/TPA-AI-Euro/pull/22) | `2b8fb71e7407850e1458d6bae71dc1ee5482f747` | #21 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383836375) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383836366) |
+| [#23 Smart Document Scanner](https://github.com/Nagy-API/TPA-AI-Euro/pull/23) | `a54e649d6b7838c5e1394737b21409f6dbd25a42` | `main` | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46269208032) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46269208012) |
+| [#24 Clinical Pre-Screening V0.1](https://github.com/Nagy-API/TPA-AI-Euro/pull/24) | `a670c8014b26aa19ee39e018401dcb8f35fb9cc5` | #23 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383861924) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383861847) |
+
+#24 reuses the scanner's result validator, versioned fictional PNGs and recorded OCR. The local suite passed 114/114 on Node 22.16.0 and 24.14.1, including 11 clinical and 16 scanner tests. Strict TypeScript 5.9.3 and docs validation passed. The English, Arabic and quarantine CLI runs kept `clinicalUsePermitted: false`. Scanner fixture replay matched 57/57 fields and 32/32 expected values across eight images. The previously recorded live OCR result was 25/32 values, with six omissions and one wrong Arabic diagnosis. The fixture replay verifies contract behavior.
+
+A read-only three-way comparison of #22 and #24 found conflicts in `HANDOFF.md`, `PROJECT_STATUS.md`, `docs/CHANGELOG.md` and `package.json`. `README.md` changed on both sides and merged cleanly in the comparison. The [synthetic demo integration plan](HANDOFF.md#proposed-synthetic-demo-integration) records the review order and checks.
+
+Open gates include independent conversation acceptance, signed Core contracts, medical-lead review of snapshot and source-evidence semantics, Arabic and mixed OCR quality, and live Meta/mobile acceptance. The synthetic demo can proceed through offline fixtures after separate approval of the integration branch.
+
+## TPA Care+ SRS alignment review
+
+Local proposal awaiting Nagy's review. GitHub `main` was `c5c5f4e`. Hosted AI tests and docs workflows passed on `main` and on the observed heads of open Draft PRs #19–#22. The current stack's local suite passed 163/163 and the Responses stub matched 22/22 turns. The SRS and prototype inspection, traceability, blockers and evidence are in the [engineering audit](docs/care-plus-srs-audit.md).
+
+Review the [target architecture](docs/care-plus-target-architecture.md), [API proposals](docs/care-plus-api-proposals.md) and [execution plan](docs/care-plus-execution-plan.md). Start with one authorized Core coverage read contract and offline synthetic evaluation preparation. Real Core integration, live provider acceptance, document/clinical workflows, and the meaning of the SRS `<2%` target remain open. The reported manual WhatsApp delivery awaits an independently verifiable run record.
+
 ## V0.6 synthetic conversation evaluation
 
 `codex/v06-openai-responses` is based on [WhatsApp Draft PR #21](https://github.com/Nagy-API/TPA-AI-Euro/pull/21) at `d455ff865bc16eb575547f9e5e10efc75f7c833e`. The OpenAI transport is available only in the bundled evaluator. Web Demo and WhatsApp still use their existing provider configuration. TPA validates model proposals, enforces session scope, preserves required prior approval, and renders approved facts and referral wording locally. See [ADR 0006](docs/decisions/0006-commercial-responses-adapter.md) and the [evaluation runbook](docs/evaluation-runbook.md#v06-synthetic-conversation-evaluation).
 
 The offline Responses stub matched 22/22 turns, 9/9 scenarios and 8/8 required reads, with zero wrong, unexpected or wrong-scope reads. Of 12 composition attempts, 11 accepted the plan and one delivered the approved fallback after rejecting the plan. `npm test` passed 163/163 on Node.js 24.14.1, including Web Demo and signed synthetic WhatsApp HTTP tests. Strict TypeScript 5.9.3, `npm run docs:check` and `git diff --check` passed. Live commercial access, cost, latency and model quality on unseen Arabic conversations remain unverified.
+
+### V0.6 follow-up correction candidate
+
+The disclosed Gold MRI follow-up now resolves from a bounded Arabic or English benefit question and the active verified service. The local path makes a fresh validated backend read, preserves mandatory prior approval and makes no provider calls. Out-of-grammar follow-ups still use the existing grounded resolver. Draft PR #22 includes the six-file fix `2b8fb71e7407850e1458d6bae71dc1ee5482f747` directly above `0fc44815a477e813a8dbdf1c02e5a778518fc50b`. Independent acceptance remains pending.
+
+The local offline suite passed 183/183 on Node.js 22.16.0 and 24.14.1. Strict TypeScript 5.9.3, docs validation and whitespace checks passed. Replaying the disclosed co-pay test with the previous resolver returned `CLARIFICATION_NEEDED`. The published fix returned `COVERAGE_RESULT` with 20% co-pay and mandatory prior approval. Both disclosed bilingual transport stubs matched 34/34 turns, 18/18 scoped reads and 18/18 labeled fact opportunities, with zero wrong-scope or unexpected reads. Six required reads used the local path without a proposal or composition. Tests covered fresh policy facts, prior approval, session rotation and isolation, expiry, third-party requests and untrusted prompts. The private acceptance corpus was outside the run.
 
 ## Synthetic WhatsApp test adapter
 

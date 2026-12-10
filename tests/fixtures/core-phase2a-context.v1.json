@@ -1,0 +1,15 @@
+{
+  "status": "Active",
+  "policyNumber": "SYNTHETIC-PLAN-A",
+  "tierName": "Synthetic Tier A",
+  "networkName": "Synthetic Network",
+  "individualAnnualLimit": 62000,
+  "individualRemainingAmount": 31450.25,
+  "defaultCopayPercent": 15,
+  "subLimits": [
+    { "category": "Dental", "subLimitAmount": 4100, "usedAmount": 600, "remainingAmount": 3500, "copayPercent": 25, "isExcluded": false },
+    { "category": "Optical", "subLimitAmount": 900, "usedAmount": 900, "remainingAmount": 0, "copayPercent": 0, "isExcluded": false },
+    { "category": "CosmeticExclusion", "subLimitAmount": 0, "usedAmount": 0, "remainingAmount": 0, "copayPercent": 100, "isExcluded": true }
+  ],
+  "policyExclusions": ["Synthetic exclusion A", "Synthetic exclusion B"]
+}

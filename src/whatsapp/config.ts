@@ -14,6 +14,7 @@ const META_ID = /^[1-9][0-9]{0,23}$/;
 const PHONE = /^[1-9][0-9]{6,14}$/;
 
 export function readWhatsAppConfig(env: NodeJS.ProcessEnv): WhatsAppConfig {
+  if (env.TPA_BACKEND !== undefined && env.TPA_BACKEND !== "mock") throw new Error("WHATSAPP_REQUIRES_MOCK_BACKEND");
   if (env.NODE_ENV === "production" || env.ENABLE_WHATSAPP_TEST !== "true") {
     throw new Error("WHATSAPP_SYNTHETIC_MODE_DISABLED");
   }

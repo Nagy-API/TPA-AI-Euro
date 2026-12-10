@@ -47,11 +47,12 @@ export function isFaqSubject(subject: string): subject is keyof typeof FAQ_DEFIN
 }
 
 export function continuedFaq(question: string, note: ConversationNote | undefined): BenefitTerm | undefined {
-  if (note?.kind !== "faq") return undefined;
+  return note?.kind === "faq" && asksFaqContinuation(question) ? note.subject : undefined;
+}
+
+export function asksFaqContinuation(question: string): boolean {
   const text = normalizeArabic(question).trim().replace(/[؟?!.]+$/u, "").trimEnd();
-  if (/^(?:(?:طيب|طب|ممكن) )?(?:اشرحه[ا]? تاني|وضح[ه]?ا? تاني|عايز مثال|مثال بسيط|explain (?:it|that) again|give me an example)$/iu.test(text)) {
-    return note.subject;
-  }
+  return /^(?:(?:طيب|طب|ممكن) )?(?:اشرحه[ا]? تاني|وضح[ه]?ا? تاني|عايز مثال|مثال بسيط|explain (?:it|that) again|give me an example)$/iu.test(text);
 }
 
 function schema(properties: ObjectSchema["properties"]): ObjectSchema {

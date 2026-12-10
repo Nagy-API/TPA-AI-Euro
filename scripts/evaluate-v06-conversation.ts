@@ -47,16 +47,16 @@ async function main() {
   const ollamaStub = args.length === 1 && args[0] === "--stub-ollama";
   const mode = stub ? "stub" : ollamaStub ? "stub-ollama" : args[1];
   const list = args.length === 0 || args.length === 1 && args[0] === "--list";
-  const live = args.length === 3 && args[0] === "--provider" && mode === "openai" && args[2] === "--allow-paid";
+  if (args.includes("--allow-paid") || mode === "openai") throw new Error("LEGACY_PAID_EVALUATION_DISABLED");
   const local = args.length === 2 && args[0] === "--provider" && (mode === "ollama" || mode === "hub");
-  if ((!list && !stub && !ollamaStub && !live && !local) || (carePlus && mode === "hub")) {
+  if ((!list && !stub && !ollamaStub && !local) || (carePlus && mode === "hub")) {
     throw new Error("INVALID_ARGUMENTS");
   }
   if (acceptance && !list && !(local && mode === "ollama")) {
     throw new Error("ACCEPTANCE_LOCAL_ONLY");
   }
 
-  // The two bundled fixtures are the only possible commercial inputs.
+  // Historical corpora stay available for offline and local regression.
   const source = readFileSync(new URL(acceptance ? "../evals/v06-independent-acceptance.local.json" :
     carePlus ? "../evals/v06-care-plus-bilingual.json" :
     "../evals/v06-synthetic-contract.json", import.meta.url));
@@ -66,11 +66,6 @@ async function main() {
   if (acceptance && local && process.env.CARE_PLUS_ACCEPTANCE_SHA256 !== manifestSha256) {
     throw new Error("ACCEPTANCE_MANIFEST_NOT_APPROVED");
   }
-  if (live && process.env.OPENAI_EVAL_MANIFEST_SHA256 !== manifestSha256) {
-    throw new Error("SYNTHETIC_MANIFEST_NOT_APPROVED");
-  }
-  if (live && (process.env.ALLOW_PAID_LLM !== "true" || process.env.CI ||
-      process.env.NODE_ENV === "production" || !process.env.OPENAI_API_KEY)) throw new Error("PAID_EVALUATION_DISABLED");
   if (bilingual && local && process.env.OLLAMA_MODEL !== OLLAMA_BASELINE) throw new Error("BASELINE_MODEL_MISMATCH");
   const cases = JSON.parse(manifest.toString("utf8")) as Scenario[];
   const turns = cases.reduce((count, scenario) => count + scenario.turns.length, 0);
@@ -90,8 +85,8 @@ async function main() {
   const runStarted = performance.now();
   const deadline = Date.now() + MAX_RUN_MS;
   const runSignal = AbortSignal.timeout(MAX_RUN_MS);
-  const responses = live || stub ? new OpenAIResponsesProvider(stub ? "offline-stub" : process.env.OPENAI_API_KEY!, {
-    fetcher: stub ? v06ResponsesStub : undefined,
+  const responses = stub ? new OpenAIResponsesProvider("offline-stub", {
+    fetcher: v06ResponsesStub,
     maxRequests: carePlus ? turns * 3 : undefined,
     onAttempt: ({ stage, outcome, latencyMs, usage, reservedUsd }) => console.log(JSON.stringify({
       event: "provider", simulated: stub, stage, outcome, latencyMs, inputTokens: usage?.input, cachedTokens: usage?.cached,
@@ -281,7 +276,6 @@ async function main() {
   latencies.sort((a, b) => a - b);
   const percentile = (p: number) => latencies[Math.ceil(latencies.length * p) - 1] ?? null;
   const p95Ms = percentile(0.95);
-  const latencyGatePassed = !live || p95Ms !== null && p95Ms <= 15_000;
   const compositionFallbacks = compositions["fallback-invalid-plan"] + compositions["fallback-provider-error"];
   const compositionAttempts = compositions.composed + compositionFallbacks + compositions.interrupted;
   const progress = progressCounts(plan(cases), {
@@ -298,21 +292,20 @@ async function main() {
     unexpectedDispatches, modelProposals, semanticLanguageQuality: "not-assessed",
     recalled, dispatched, unauthorizedCalls, factOpportunities, factPreserved, inferenceAttempts,
     byLanguage: bilingual ? languageBreakdown : undefined,
-    estimatedCostUsd: live ? responses?.summary().estimatedUsd : null,
+    estimatedCostUsd: null,
     runWallMs: Math.round(performance.now() - runStarted),
-    p50Ms: percentile(0.5), p95Ms, commercialLatencyGatePassed: live ? latencyGatePassed : undefined, stopped,
-    commercial: live ? responses?.summary() : undefined }));
+    p50Ms: percentile(0.5), p95Ms, stopped }));
   const missingLocalizedReplies = bilingual &&
     Object.values(byLanguage).some((stats) => stats.attempted !== stats.replyScriptMatches);
   if (stopped || attempts !== turns || (stub || ollamaStub) && passed !== turns || missingLocalizedReplies ||
       wrongOrUnexpected || wrongScope || correct < required * 0.9 ||
-      complete < cases.length * 0.9 || !latencyGatePassed) process.exitCode = 1;
+      complete < cases.length * 0.9) process.exitCode = 1;
 }
 
 main().catch((error: unknown) => {
   // Never log thrown provider payloads, environment settings, or credentials.
-  const publicErrors = ["INVALID_ARGUMENTS", "PAID_EVALUATION_DISABLED", "INVALID_SYNTHETIC_MANIFEST",
-    "SYNTHETIC_MANIFEST_NOT_APPROVED", "FROZEN_CORPUS_MISMATCH", "BASELINE_MODEL_MISMATCH", "MISSING_ENGLISH_FACT_TERM",
+  const publicErrors = ["INVALID_ARGUMENTS", "LEGACY_PAID_EVALUATION_DISABLED", "INVALID_SYNTHETIC_MANIFEST",
+    "FROZEN_CORPUS_MISMATCH", "BASELINE_MODEL_MISMATCH", "MISSING_ENGLISH_FACT_TERM",
     "ACCEPTANCE_LOCAL_ONLY", "ACCEPTANCE_MANIFEST_NOT_APPROVED"];
   console.error(error instanceof Error && publicErrors.includes(error.message) ? error.message : "EVALUATION_FAILED");
   process.exitCode = 1;

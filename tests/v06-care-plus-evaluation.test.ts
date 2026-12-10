@@ -77,23 +77,23 @@ test("both offline adapters satisfy the frozen bilingual regression", () => {
   }
 });
 
-test("commercial opt-in cannot bypass corpus approval and disabled paid mode", () => {
+test("historical v0.6 paid mode stays retired even with old approval settings", () => {
   const command = ["--provider", "openai", "--allow-paid", ...carePlus];
   const unapproved = run(command);
   assert.equal(unapproved.status, 1);
-  assert.equal(unapproved.stderr.trim(), "SYNTHETIC_MANIFEST_NOT_APPROVED");
+  assert.equal(unapproved.stderr.trim(), "LEGACY_PAID_EVALUATION_DISABLED");
   const approvedDigestOnly = run(command, {
     OPENAI_EVAL_MANIFEST_SHA256: "284b5d3baf403ed6b62744a1e549370476788f7149782514080bb6e218df4f74"
   });
   assert.equal(approvedDigestOnly.status, 1);
-  assert.equal(approvedDigestOnly.stderr.trim(), "PAID_EVALUATION_DISABLED");
+  assert.equal(approvedDigestOnly.stderr.trim(), "LEGACY_PAID_EVALUATION_DISABLED");
   assert.equal(approvedDigestOnly.stdout, "");
 });
 
 test("private acceptance fixtures cannot be selected for commercial inference", () => {
   const result = run(["--provider", "openai", "--allow-paid", "--corpus", "local-acceptance"]);
   assert.equal(result.status, 1);
-  assert.equal(result.stderr.trim(), "ACCEPTANCE_LOCAL_ONLY");
+  assert.equal(result.stderr.trim(), "LEGACY_PAID_EVALUATION_DISABLED");
   assert.equal(result.stdout, "");
 });
 

@@ -47,6 +47,12 @@ Before verification the gateway may provide generic public FAQs, but never prote
 - Ambiguous or untrusted uploaded document -> do not infer a clinical decision; request review.
 - Model outage -> non-AI fallback responses for session and application errors where possible.
 
+## Synthetic Core gateway integration
+
+Web startup selects the mock by default or explicitly injects `CoreGatewayAdapter` through a Core-specific extension of `TpaBackend`. Core OTP verification binds an opaque local session to a server-allowlisted card, verified subject and matching tenant. Both AIS issuance and context must identify the expected tenant before any protected data is released. The adapter projects validated catalog identities and a fixed set of member-visible policy facts. The conversation holds pending catalog choices within the verified session and re-reads exact service coverage after selection. The assistant renders results deterministically, and the separate estimator requires a cost. Protected reads are fenced by local and AIS expiries, and logout revokes AIS.
+
+Core mode is limited to authorized synthetic development. Core-side Member JWT delegation and protected production transport remain acceptance gates. The offline chat and WhatsApp paths keep their mock backend and existing provider selection. Scanner and Clinical use their own contracts. See the [Core runbook and activation gates](care-plus-core-contract-review.md).
+
 ## Security details
 
 See [`security-and-privacy.md`](security-and-privacy.md) and [`member-identity.md`](member-identity.md). Each backend API must enforce authorization even when invoked via internal service credentials; service-to-service authentication is not a replacement for user/tenant scope.

@@ -1,6 +1,6 @@
 # V0.6 commercial diagnostic activation
 
-**Status:** Prepared for approval. The permitted run is one comparison against the disclosed synthetic Care+ corpus on the reviewed PR #22 candidate. The final candidate commit and model-processing approval must be recorded before execution. The disclosed comparison is separate from independent acceptance and the unresolved SRS error target.
+**Status:** Historical activation proposal. Paid v0.6 invocation is retired. The current commercial scope and commands are in the [Care+ benchmark v1 runbook](care-plus-benchmark-v1.md#first-commercial-smoke).
 
 ## Approval checklist
 
@@ -19,23 +19,9 @@
 
 Public rates checked 29 November 2026. At the quoted standard rates the nominal maximum reservation for 102 requests at the token caps and worst assumed cache-write rate is **USD 4.17792**. The USD 5 runner guard uses local estimates and reservations. Reported overruns stop subsequent requests. Provider charges on a cancelled request, regional or nonstandard pricing and unrelated project traffic can affect the bill. Reconcile final usage with the project owner. [OpenAI Standard pricing](https://developers.openai.com/api/docs/pricing)
 
-## Authorized command
+## Historical invocation
 
-The operator verifies the allowed commit and project, then securely injects `OPENAI_API_KEY` into this dedicated process environment using the approved mechanism. The process should contain only necessary system variables and the approved evaluation settings. Start from the repository root, record the exit status and keep the JSONL result in the approved private location.
-
-```powershell
-node --experimental-strip-types scripts/evaluate-v06-conversation.ts --list --corpus care-plus
-
-$env:OPENAI_EVAL_MANIFEST_SHA256 = '284b5d3baf403ed6b62744a1e549370476788f7149782514080bb6e218df4f74'
-$env:ALLOW_PAID_LLM = 'true'
-try {
-    node --experimental-strip-types scripts/evaluate-v06-conversation.ts --provider openai --allow-paid --corpus care-plus
-    $openAiExit = $LASTEXITCODE
-} finally {
-    $env:ALLOW_PAID_LLM = 'false'
-    Remove-Item Env:OPENAI_EVAL_MANIFEST_SHA256, Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
-}
-```
+Use the offline v0.6 replay for this archived cohort. The token envelope and rates above document the old proposal and are historical.
 
 ## Stop and report
 

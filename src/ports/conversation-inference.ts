@@ -6,7 +6,8 @@ export type ObjectSchema = Readonly<{
   additionalProperties: false;
 }>;
 export type InferenceRequest = Readonly<{
-  stage?: "interpret" | "ground" | "compose";
+  stage?: "interpret" | "ground" | "compose" | "transcribe" | "clinical";
+  imagePng?: Uint8Array;
   messages: readonly InferenceMessage[];
   schema: ObjectSchema;
   timeoutMs: number;
@@ -19,3 +20,5 @@ export interface ConversationProvider {
 }
 
 export class InferenceDeadlineError extends Error {}
+/** The provider returned an attempt, but its generated output failed validation. */
+export class InvalidInferenceOutputError extends Error {}
