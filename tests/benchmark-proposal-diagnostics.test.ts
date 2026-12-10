@@ -176,7 +176,8 @@ test("raw evidence configuration is refused by the evaluation CLIs before output
     [[local, "--ollama", "--smoke"], sha256(path)],
   ];
   for (const [[script, ...args], authorization] of cases) {
-    const refused = spawnSync(process.execPath, ["--import", preload, "--experimental-strip-types", join(repositoryRoot, script), ...args], {
+    const refused = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--import", preload,
+      "--experimental-strip-types", join(repositoryRoot, script), ...args], {
       cwd: base, encoding: "utf8", env: { ...process.env, CARE_PLUS_DIAGNOSTIC_EVIDENCE_SHA256: authorization },
     });
     assert.equal(refused.status, 3, refused.stderr);

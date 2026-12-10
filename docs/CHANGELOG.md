@@ -288,3 +288,8 @@
 ## 2026-12-10 — Care+ sanitized evaluation checkpoint (local)
 
 - Retired raw diagnostic persistence in the operator helper and both conversation evaluation entry points. Legacy enablement is refused before dispatch or ledger activity. The checkpoint uses sanitized NDJSON comparison records and the existing approval and cumulative-ledger evidence. [Sanitized acceptance evidence](direct-model-benchmark.md#proposal-diagnostics)
+
+## Care+ sanitized checkpoint CI follow-up
+
+- Suppressed the Node experimental warning in the refusal test subprocesses so the exact stderr, exit, no-output and no-write assertions also work on Node 22.
+- Marked the seven V0.6 diagnostic evidence paths as local operator files and kept them outside the repository. The benchmark implementation and corpus retain their accepted fingerprint.

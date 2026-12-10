@@ -370,7 +370,8 @@ for (const vendor of ["openai", "anthropic"] as const) {
     const before = readFileSync(setup.ledger);
     const rawPath = join(options.directory, "must-not-exist.jsonl");
     const trap = "data:text/javascript," + encodeURIComponent("globalThis.fetch=async()=>process.exit(88)");
-    const refused = spawnSync(process.execPath, ["--import", trap, ...arguments_, "--diagnostic-evidence", rawPath], {
+    const refused = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--import", trap,
+      ...arguments_, "--diagnostic-evidence", rawPath], {
       env: { ...env, CARE_PLUS_DIAGNOSTIC_EVIDENCE_SHA256: sha256(rawPath) }, encoding: "utf8",
     });
     assert.equal(refused.status, 3, refused.stderr);

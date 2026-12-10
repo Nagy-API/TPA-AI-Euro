@@ -4,11 +4,11 @@
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** The local sanitized Care+ evaluation checkpoint awaits independent acceptance. Draft PR #27 retains the approved pre-benchmark snapshot. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
+**Current milestone:** The independently accepted sanitized Care+ evaluation checkpoint is published on Draft PR #27, with a follow-up for CI compatibility. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
 
-## Care+ sanitized evaluation candidate
+## Care+ sanitized evaluation checkpoint
 
-The local checkpoint refuses raw diagnostic persistence before any provider or ledger activity. Sanitized interpretation comparisons, metering and the existing cumulative ledger remain the review evidence. The historical raw-only Windows containment checks remain unresolved. Focused independent acceptance is pending. [Sanitized acceptance evidence](docs/direct-model-benchmark.md#proposal-diagnostics)
+The local checkpoint refuses raw diagnostic persistence before any provider or ledger activity. Sanitized interpretation comparisons, metering and the existing cumulative ledger remain the review evidence. The historical raw-only Windows containment checks remain unresolved. Nagy reported the independent reviewer’s PASS for the published freeze at `5e0286c`. The follow-up adjusts Node 22 test subprocess flags and documents local artifact paths. The benchmark fingerprint remains `20d13459a2e731157345f2c3bd1d87f5cfb0dbba3b2db80c584b9ed0b86ab309`. Manual Haiku testing requires separate authorization and live pilot prerequisites. [Sanitized acceptance evidence](docs/direct-model-benchmark.md#proposal-diagnostics)
 
 ## Care+ pre-benchmark freeze
 
