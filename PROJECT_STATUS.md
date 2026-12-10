@@ -1,10 +1,14 @@
 # TPA AI Euro — Project Status (source of truth)
 
-**Updated:** 2026-12-08
+**Updated:** 2026-12-10
 
 **Repository:** [Nagy-API/TPA-AI-Euro](https://github.com/Nagy-API/TPA-AI-Euro) — **PUBLIC**  
 **Default branch:** `main`  
-**Current milestone:** Independent review cleared the pre-benchmark snapshot for publication to Draft PR #27, and Nagy authorized the freeze. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
+**Current milestone:** The local sanitized Care+ evaluation checkpoint awaits independent acceptance. Draft PR #27 retains the approved pre-benchmark snapshot. Phase 2A synthetic Web acceptance remains recorded for `24b3eff`. Optional Core reads are disabled by default. V0.3 is the baseline on `main`.
+
+## Care+ sanitized evaluation candidate
+
+The local checkpoint refuses raw diagnostic persistence before any provider or ledger activity. Sanitized interpretation comparisons, metering and the existing cumulative ledger remain the review evidence. The historical raw-only Windows containment checks remain unresolved. Focused independent acceptance is pending. [Sanitized acceptance evidence](docs/direct-model-benchmark.md#proposal-diagnostics)
 
 ## Care+ pre-benchmark freeze
 
@@ -95,11 +99,44 @@ The integrated branch combines the verified conversation and WhatsApp checkpoint
 
 Independent conversation acceptance, live Meta/mobile acceptance, Arabic and mixed-language OCR quality, medical-lead review and signed Core contracts remain open.
 
+The previous milestone consolidated six Draft PRs across two verified synthetic stacks.
+
+## Care+ consolidation checkpoint
+
+Both stacks start at `main` commit `c5c5f4eedb5a8c9fc8ad5a9c6c089b47ca89786c`. Git ancestry and GitHub PR bases agree. GitHub reported every draft mergeable against its own base.
+
+| Draft slice | Head SHA | Base | Hosted AI tests / docs |
+| --- | --- | --- | --- |
+| [#19 Grounded conversation](https://github.com/Nagy-API/TPA-AI-Euro/pull/19) | `3507ed632bb775d30d890f5c93249a341bbe9623` | `main` | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46130960396) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46130960342) |
+| [#20 Bounded conversation](https://github.com/Nagy-API/TPA-AI-Euro/pull/20) | `834bf56b1e020b74ee10952f5c0be5cb063e6703` | #19 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46134565560) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46134565552) |
+| [#21 WhatsApp adapter](https://github.com/Nagy-API/TPA-AI-Euro/pull/21) | `d455ff865bc16eb575547f9e5e10efc75f7c833e` | #20 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46139360681) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46139360475) |
+| [#22 V0.6 Responses and follow-ups](https://github.com/Nagy-API/TPA-AI-Euro/pull/22) | `2b8fb71e7407850e1458d6bae71dc1ee5482f747` | #21 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383836375) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383836366) |
+| [#23 Smart Document Scanner](https://github.com/Nagy-API/TPA-AI-Euro/pull/23) | `a54e649d6b7838c5e1394737b21409f6dbd25a42` | `main` | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46269208032) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46269208012) |
+| [#24 Clinical Pre-Screening V0.1](https://github.com/Nagy-API/TPA-AI-Euro/pull/24) | `a670c8014b26aa19ee39e018401dcb8f35fb9cc5` | #23 | [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383861924) / [Pass](https://github.com/Nagy-API/TPA-AI-Euro/actions/runs/46383861847) |
+
+#24 reuses the scanner's result validator, versioned fictional PNGs and recorded OCR. The local suite passed 114/114 on Node 22.16.0 and 24.14.1, including 11 clinical and 16 scanner tests. Strict TypeScript 5.9.3 and docs validation passed. The English, Arabic and quarantine CLI runs kept `clinicalUsePermitted: false`. Scanner fixture replay matched 57/57 fields and 32/32 expected values across eight images. The previously recorded live OCR result was 25/32 values, with six omissions and one wrong Arabic diagnosis. The fixture replay verifies contract behavior.
+
+A read-only three-way comparison of #22 and #24 found conflicts in `HANDOFF.md`, `PROJECT_STATUS.md`, `docs/CHANGELOG.md` and `package.json`. `README.md` changed on both sides and merged cleanly in the comparison. The [synthetic demo integration plan](HANDOFF.md#proposed-synthetic-demo-integration) records the review order and checks.
+
+Open gates include independent conversation acceptance, signed Core contracts, medical-lead review of snapshot and source-evidence semantics, Arabic and mixed OCR quality, and live Meta/mobile acceptance. The synthetic demo can proceed through offline fixtures after separate approval of the integration branch.
+
+## TPA Care+ SRS alignment review
+
+Local proposal awaiting Nagy's review. GitHub `main` was `c5c5f4e`. Hosted AI tests and docs workflows passed on `main` and on the observed heads of open Draft PRs #19–#22. The current stack's local suite passed 163/163 and the Responses stub matched 22/22 turns. The SRS and prototype inspection, traceability, blockers and evidence are in the [engineering audit](docs/care-plus-srs-audit.md).
+
+Review the [target architecture](docs/care-plus-target-architecture.md), [API proposals](docs/care-plus-api-proposals.md) and [execution plan](docs/care-plus-execution-plan.md). Start with one authorized Core coverage read contract and offline synthetic evaluation preparation. Real Core integration, live provider acceptance, document/clinical workflows, and the meaning of the SRS `<2%` target remain open. The reported manual WhatsApp delivery awaits an independently verifiable run record.
+
 ## V0.6 synthetic conversation evaluation
 
 `codex/v06-openai-responses` is based on [WhatsApp Draft PR #21](https://github.com/Nagy-API/TPA-AI-Euro/pull/21) at `d455ff865bc16eb575547f9e5e10efc75f7c833e`. The OpenAI transport is available only in the bundled evaluator. Web Demo and WhatsApp still use their existing provider configuration. TPA validates model proposals, enforces session scope, preserves required prior approval, and renders approved facts and referral wording locally. See [ADR 0006](docs/decisions/0006-commercial-responses-adapter.md) and the [evaluation runbook](docs/evaluation-runbook.md#v06-synthetic-conversation-evaluation).
 
 The offline Responses stub matched 22/22 turns, 9/9 scenarios and 8/8 required reads, with zero wrong, unexpected or wrong-scope reads. Of 12 composition attempts, 11 accepted the plan and one delivered the approved fallback after rejecting the plan. `npm test` passed 163/163 on Node.js 24.14.1, including Web Demo and signed synthetic WhatsApp HTTP tests. Strict TypeScript 5.9.3, `npm run docs:check` and `git diff --check` passed. Live commercial access, cost, latency and model quality on unseen Arabic conversations remain unverified.
+
+### V0.6 follow-up correction candidate
+
+The disclosed Gold MRI follow-up now resolves from a bounded Arabic or English benefit question and the active verified service. The local path makes a fresh validated backend read, preserves mandatory prior approval and makes no provider calls. Out-of-grammar follow-ups still use the existing grounded resolver. Draft PR #22 includes the six-file fix `2b8fb71e7407850e1458d6bae71dc1ee5482f747` directly above `0fc44815a477e813a8dbdf1c02e5a778518fc50b`. Independent acceptance remains pending.
+
+The local offline suite passed 183/183 on Node.js 22.16.0 and 24.14.1. Strict TypeScript 5.9.3, docs validation and whitespace checks passed. Replaying the disclosed co-pay test with the previous resolver returned `CLARIFICATION_NEEDED`. The published fix returned `COVERAGE_RESULT` with 20% co-pay and mandatory prior approval. Both disclosed bilingual transport stubs matched 34/34 turns, 18/18 scoped reads and 18/18 labeled fact opportunities, with zero wrong-scope or unexpected reads. Six required reads used the local path without a proposal or composition. Tests covered fresh policy facts, prior approval, session rotation and isolation, expiry, third-party requests and untrusted prompts. The private acceptance corpus was outside the run.
 
 ## Synthetic WhatsApp test adapter
 

@@ -154,7 +154,10 @@ $approval = Join-Path $pilot "$vendor-$workload-smoke.json"
 Get-FileHash -Algorithm SHA256 -LiteralPath $approval
 $env:CARE_PLUS_APPROVAL_SHA256 = (Read-Host 'Approved run SHA-256').Trim().ToLowerInvariant()
 $env:NODE_ENV = 'development'
+$previousEncoding = [Console]::OutputEncoding
 try {
+    # Node writes UTF-8. Without this line PowerShell decodes the pipe with the OEM code page and persists Arabic as mojibake.
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     if ($vendor -eq 'openai') {
         $env:CARE_PLUS_EVAL_MODEL = 'gpt-6-luna'
         $env:OPENAI_PROJECT_ID = Read-Host 'Approved OpenAI project ID'
@@ -169,13 +172,32 @@ try {
         Tee-Object -FilePath (Join-Path $pilot "$vendor-$workload-smoke.ndjson")
     if ($LASTEXITCODE -ne 0) { throw 'Smoke stopped. Reconcile before authorizing another run.' }
 } finally {
+    [Console]::OutputEncoding = $previousEncoding
     $env:ALLOW_PAID_LLM = 'false'
     Remove-Item Env:CARE_PLUS_APPROVAL_SHA256, Env:CARE_PLUS_EVAL_MODEL, Env:OPENAI_PROJECT_ID,
         Env:OPENAI_API_KEY, Env:ANTHROPIC_WORKSPACE_ID, Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
 }
 ```
 
+**Operator helper.** The canonical helper is [scripts/operator/run-conversation-smoke.ps1](../scripts/operator/run-conversation-smoke.ps1) in the repository checkout. Launch it only as `pwsh -File <repository>\scripts\operator\run-conversation-smoke.ps1 ...`. It refuses to run from any other location (`HELPER_NOT_IN_REPOSITORY`, exit 2). The file at `%LOCALAPPDATA%\CarePlusPilot\helpers\run-conversation-smoke.ps1` is only a forwarder to the canonical path and contains no logic; do not edit or copy it. The helper captures UTF-8 with the console encoding restored afterwards, creates the result file exclusively before dispatch (an existing or concurrently created file refuses the run with exit 2), keeps partial evidence if the child fails, propagates the child's exit status, removes secrets in `finally`, and refuses a pilot listed in `%LOCALAPPDATA%\CarePlusPilot\closed-pilots.txt`. It prints `ACCEPTED` only when the child exited 0 and the final summary has `pass: true`, `stopped: null`. Exit codes: 0 accepted, 1 evaluation failed, 2 refused before dispatch, 3 legacy raw evidence configuration refused, 4 result file incomplete, 5 summary not verifiable. `-SelfTest` uses the stub provider only. The transition to a successor pilot is described in [care-plus-pilot-transition.md](care-plus-pilot-transition.md).
+
 After a passed smoke for that exact workload, use `--list document --full` or `--list clinical --full` for a new `phase: "full"` authorization, then substitute `--full` for `--smoke` in the run. For conversation use `--list conversation --holdout $holdout` and a `phase: "holdout"` authorization. Then substitute `--holdout $holdout` for `--smoke`. The prior smoke must match provider, model, account, workload, pricing and benchmark fingerprint. Preserve the same ledger for every approval. An interrupted or unclosed ledger blocks additional dispatch and requires operator reconciliation.
+
+### Proposal diagnostics
+
+**Default output.** For scenarios loaded from the disclosed synthetic fixture, each `inference` event carries a `diagnostic` object made only of enumerations and booleans: the trusted comparison mode (`exact-code` or `normalized-search`), `proposalValid`, the three match flags, `argumentIdentical` (exact string identity) and `applicationDispatchOk`. It contains no model-proposed text, normalized text or code points, so it is safe for stdout and the ordinary result file. The deterministic application dispatch is reported separately from proposal exactness.
+
+**Raw diagnostic persistence is disabled.** The evaluation CLI and operator helper reject `--diagnostic-evidence`, `-DiagnosticEvidencePath` or the legacy `CARE_PLUS_DIAGNOSTIC_EVIDENCE_SHA256` variable at their entry points with exit 3 and `DIAGNOSTIC_EVIDENCE_DISABLED`. Remove legacy settings from the process before running the sanitized lane. The TypeScript benchmark also rejects a legacy in-process evidence option. Raw proposals, normalized proposed text, code points and provider error bodies are never recorded by this lane.
+
+**Sanitized acceptance evidence for the disclosed interpretation smoke.** Use the UTF-8 result NDJSON, the exact manifest and the existing cumulative ledger. For independent acceptance, verify:
+
+1. Match the corpus and benchmark SHA-256, workload, phase, provider, model and run ID to the checkpoint. For a charged run, also match the approved project or workspace, pricing and approval SHA-256. Stubs establish offline behavior and cannot supply a paid smoke result.
+2. Check the four inference events against the four disclosed fixture turns with the same conversation and turn IDs. Require completed valid proposals, passing intent, tool and argument matches under the recorded comparison mode, and passing application dispatch. Use `argumentIdentical` to distinguish literal identity where relevant. Normalized search acceptance continues to use the semantic comparison result. Check the corresponding deterministic application turns for expected replies and facts, with zero unauthorized, unexpected or optional reads.
+3. Require a complete result with a final `pass: true` and `stopped: null`. Review per-attempt and aggregate token usage, latency and cost fields. For a charged run, reconcile all attempts to their durable pre-dispatch reservations and matching passed ledger finish without unavailable usage, and check the cumulative limits and provider billing before authorizing the next run. Prior smoke, approval, independent holdout and budget gates still apply.
+
+A failed comparison identifies the fixture turn, comparison mode and mismatched fields. Exact rejected proposal wording and code-point reconstruction are unavailable. If the record cannot establish a mandatory acceptance criterion, leave that criterion pending. The Windows containment tests for the retired raw writer remain unresolved.
+
+The first Haiku smoke (`haiku-conversation-smoke-01`) predates this and remains a failed run with no retained proposal. The service-code comparator defect and its fix are recorded in [care-plus-service-code-comparator-defect.md](care-plus-service-code-comparator-defect.md).
 
 ### Cost evidence
 

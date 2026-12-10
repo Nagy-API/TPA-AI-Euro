@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import type { CommercialAttempt } from "../src/infrastructure/structured-inference.ts";
 import type { ConversationProvider } from "../src/ports/conversation-inference.ts";
 import { benchmarkSha256, LANE, MAX_OUTPUT_TOKENS, readConversationCorpus, TIMEOUT_MS } from "./care-plus-benchmark-schema.ts";
+import { RAW_DIAGNOSTIC_EVIDENCE_DISABLED, requireSanitizedEvaluation } from "./care-plus-diagnostic-evidence.ts";
 import { DIRECT, createDirectProvider, initializePilot, openPaidEvaluation, sha256,
   type DirectProvider, type Phase, type Workload } from "./care-plus-paid-control.ts";
 import { clinicalTrials, documentTrials, runTrials, CLINICAL_MAX_OUTPUT, DOCUMENT_MAX_OUTPUT } from "./direct-model-workloads.ts";
@@ -34,6 +35,7 @@ export function fakeDirectWire(vendor: DirectProvider, outputs: readonly unknown
 }
 
 async function main(args: string[], env: NodeJS.ProcessEnv) {
+  requireSanitizedEvaluation(args, env);
   if (args.length === 2 && args[0] === "--init-ledger") {
     initializePilot(args[1], env.CARE_PLUS_PILOT_SHA256);
     emit({ event: "ledger-initialized", network: "disabled" });
@@ -118,6 +120,6 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   } catch (error) {
     const code = error instanceof Error && /^[A-Z][A-Z_]+$/u.test(error.message) ? error.message : "DIRECT_BENCHMARK_FAILED";
     console.error(code);
-    process.exitCode = 2;
+    process.exitCode = code === RAW_DIAGNOSTIC_EVIDENCE_DISABLED ? 3 : 2;
   }
 }

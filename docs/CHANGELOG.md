@@ -177,6 +177,22 @@
 - Separated the conversational inference port from Hub and shared HTTP transport code. Composed the existing local providers at Web and WhatsApp startup and covered provider substitution, closed startup and safe turn failures. [Composition decision](decisions/0007-conversation-inference-composition.md)
 - Independently re-ran the baseline and layered checkpoint offline and confirmed the provider boundary and synthetic scope. Recorded the Core contract and cancellation approval gates.
 
+## 2026-11-29 — TPA Care+ SRS alignment review draft
+
+- Reviewed the SRS, simulated journeys, current repository, Draft PR stack and hosted checks. Recorded [current-state evidence and traceability](care-plus-srs-audit.md).
+- Drafted the [AI architecture](care-plus-target-architecture.md), [Core, channel and clinical integration contracts](care-plus-api-proposals.md) and [evaluation, ownership, roadmap and agent handoffs](care-plus-execution-plan.md). Implementation and stakeholder decisions are pending review.
+
+## 2026-11-29 — V0.6 benefit follow-up correction candidate
+
+- Resolve bounded Arabic and English questions about co-pay, remaining limit and prior approval from the active verified service. Reuse fresh backend facts and preserve the existing approval wording without provider calls for these turns.
+- Reproduce the disclosed grounding abstention offline and test negation, alternate procedures, expiry, authorization and unsupported purposes. Keep the published PR in Draft while the local candidate is reviewed.
+
+## 2026-11-30 — Care+ consolidation checkpoints
+
+- Published the verified benefit follow-up fix `2b8fb71` to [Draft #22](https://github.com/Nagy-API/TPA-AI-Euro/pull/22). The offline suite passed 183/183 and both disclosed bilingual wire stubs preserved all labeled facts and scoped reads.
+- Published the existing Clinical Pre-Screening V0.1 commit `a670c80` as [Draft #24](https://github.com/Nagy-API/TPA-AI-Euro/pull/24) on the scanner branch. The 114-test offline suite, scanner fixture replay and three synthetic clinical CLI cases passed.
+- Recorded both stacks, hosted checks and observed conflicts in [Project Status](../PROJECT_STATUS.md#care-consolidation-checkpoint). The [handoff](../HANDOFF.md#proposed-synthetic-demo-integration) specifies an offline demo sequence and its outstanding acceptance gates.
+
 ## 2026-12-02 — Care+ Core gateway synthetic development integration
 
 - Added context and category estimates through the Core backend adapter and Web composition. Core mode requires an independently bound synthetic grant.
@@ -262,3 +278,13 @@
 - Enforced provider usage validation and durable accounting stops. Added regressions for exact model identity, Anthropic workspace binding and cancellation settlement.
 - Matched the evaluator's portal context to Core, preserved verified FAQ clarification context and distinguished session expiry from request timeout. Made optional examples truly optional in composition scoring.
 - Verified 338/338 tests on Node 22.16.0 and 24.14.1. Replayed both stub providers across the six smoke combinations and both disclosed conversation and composition lanes. Recorded the frozen fingerprints and remaining gates. Antigravity cleared the snapshot and Nagy authorized publication to Draft PR #27. [Benchmark runbook](direct-model-benchmark.md#frozen-snapshot-fingerprints)
+
+## 2026-12-10 — Windows diagnostic evidence ACL candidate (local)
+
+- Matched the operator helper and evidence sink on exact trusted Windows SIDs. Added Windows regressions for Everyone, ALL SERVICES and an individual service SID, plus private-directory acceptance and pre-dispatch refusal.
+
+- Added shared owner checks, Windows canonical-directory replacement checks, and rejection of occupied destination entries before creating raw evidence. Protected fixture creation and the offline acceptance procedure cover trusted ownership, untrusted owners, junctions and existing or dangling file symlinks. Managed sandbox fixture restrictions leave Windows acceptance open. [Evidence policy and procedure](direct-model-benchmark.md#proposal-diagnostics)
+
+## 2026-12-10 — Care+ sanitized evaluation checkpoint (local)
+
+- Retired raw diagnostic persistence in the operator helper and both conversation evaluation entry points. Legacy enablement is refused before dispatch or ledger activity. The checkpoint uses sanitized NDJSON comparison records and the existing approval and cumulative-ledger evidence. [Sanitized acceptance evidence](direct-model-benchmark.md#proposal-diagnostics)

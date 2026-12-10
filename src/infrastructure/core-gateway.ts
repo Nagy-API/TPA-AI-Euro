@@ -10,7 +10,7 @@ import { CLAIM_STATUSES, PROVIDER_TYPES, type ClaimStatus, type CoreOptionalCapa
   type NearbyProvider, type ProviderType } from "../ports/core-optional-reads.ts";
 
 const AIS_TTL_MINUTES = 5;
-const CORE_SERVICE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
+export const CORE_SERVICE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 type AisSession = Readonly<{ token: string; expiresAt: number }>;
 type IssuedAis = Readonly<{ token: string; expiresAt?: number }>;
 type AisSlot = { pending: Promise<AisSession>; waiters: Set<() => void>; issued?: IssuedAis; issuanceUnconfirmed?: boolean;

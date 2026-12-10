@@ -110,11 +110,22 @@ export function loadCorpus(bytes: Buffer, set: Corpus["set"], disclosed?: Corpus
   return value as Corpus;
 }
 
+/** Scenarios read by readConversationCorpus() from the repository's disclosed synthetic fixture. Not forgeable by callers. */
+const disclosedProvenance = new WeakSet<object>();
+
+/** True only for scenario objects this module loaded from the disclosed synthetic fixture (never holdout or caller-built). */
+export function isDisclosedScenario(scenario: object): boolean {
+  return disclosedProvenance.has(scenario);
+}
+
 export function readConversationCorpus(holdoutPath?: string) {
   const disclosedBytes = Buffer.from(readFileSync(new URL("../evals/care-plus-benchmark-v1.json", import.meta.url), "utf8")
     .replace(/\r\n/g, "\n"));
   const disclosed = loadCorpus(disclosedBytes, "disclosed");
-  if (!holdoutPath) return { corpus: disclosed, corpusSha256: sha256(disclosedBytes) };
+  if (!holdoutPath) {
+    for (const scenario of disclosed.scenarios) disclosedProvenance.add(scenario);
+    return { corpus: disclosed, corpusSha256: sha256(disclosedBytes) };
+  }
   const bytes = readFileSync(holdoutPath);
   return { corpus: loadCorpus(bytes, "holdout", disclosed), corpusSha256: sha256(bytes) };
 }
@@ -126,6 +137,7 @@ export function benchmarkSha256(): string {
   const inputs = [
     ...sources,
     "scripts/evaluate-care-plus.ts", "scripts/care-plus-benchmark-schema.ts", "scripts/care-plus-benchmark-core.ts",
+    "scripts/care-plus-diagnostic-evidence.ts",
     "scripts/care-plus-paid-control.ts", "scripts/v06-scoring.ts", "scripts/evaluate-document-scanner.ts",
     "scripts/evaluate-direct-models.ts", "scripts/direct-model-workloads.ts", "tests/fixtures/core-phase2a-context.v1.json"
   ];

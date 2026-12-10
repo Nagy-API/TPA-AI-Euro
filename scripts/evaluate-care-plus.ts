@@ -4,8 +4,10 @@ import { OpenAIResponsesProvider, OPENAI_MODEL } from "../src/openai-responses-p
 import { OllamaCoverageIntentSelector, type OllamaInferenceMeasurement } from "../src/ollama-selector.ts";
 import type { ConversationProvider } from "../src/ports/conversation-inference.ts";
 import { coreFixture } from "./care-plus-benchmark-core.ts";
-import { benchmarkSha256, interpretRequest, LANE, readConversationCorpus, MAX_OUTPUT_TOKENS, normalized, proposalOf, TIMEOUT_MS,
-  type Scenario } from "./care-plus-benchmark-schema.ts";
+import { benchmarkSha256, interpretRequest, isDisclosedScenario, LANE, readConversationCorpus, MAX_OUTPUT_TOKENS, normalized,
+  proposalOf, TIMEOUT_MS, type Scenario, type Turn } from "./care-plus-benchmark-schema.ts";
+import { CORE_SERVICE_CODE } from "../src/infrastructure/core-gateway.ts";
+import { RAW_DIAGNOSTIC_EVIDENCE_DISABLED, rejectRawDiagnosticEvidence, requireSanitizedEvaluation } from "./care-plus-diagnostic-evidence.ts";
 import { initializePilot } from "./care-plus-paid-control.ts";
 import type { CommercialAttempt } from "../src/infrastructure/structured-inference.ts";
 import { numericFacts, progressCounts, replyScriptMatches } from "./v06-scoring.ts";
@@ -27,7 +29,17 @@ type Candidate = {
   measure?: () => Measurement;
   stopReason?: () => string | undefined;
 };
-type ApplyOptions = { candidate: Candidate; runId: string; signal: AbortSignal; smoke: boolean; emit: (event: object) => void };
+type ApplyOptions = {
+  candidate: Candidate; runId: string; signal: AbortSignal; smoke: boolean; emit: (event: object) => void;
+};
+
+type Match = { intent: boolean; tool: boolean; argument: boolean };
+/** Default diagnostic: enumerations, booleans and no untrusted text, so it is safe for stdout and ordinary result logs. */
+function safeDiagnostic(comparison: "exact-code" | "normalized-search", expected: NonNullable<Turn["proposal"]>,
+  proposed: ReturnType<typeof proposalOf>, match: Match, dispatchOk: boolean) {
+  return { comparison, proposalValid: proposed !== undefined, match,
+    argumentIdentical: proposed !== undefined && proposed.argument === expected.argument, applicationDispatchOk: dispatchOk };
+}
 
 function totalUsage(attempts: readonly Measurement[]) {
   const sum = (key: keyof Pick<Measurement, "inputTokens" | "cachedTokens" | "outputTokens" | "reasoningTokens" |
@@ -40,7 +52,9 @@ function totalUsage(attempts: readonly Measurement[]) {
     reasoning: sum("reasoningTokens"), estimatedUsd: sum("estimatedUsd"), reservedUsd: sum("reservedUsd") };
 }
 
-export async function runBenchmark(scenarios: readonly Scenario[], { candidate, runId, signal, smoke, emit }: ApplyOptions) {
+export async function runBenchmark(scenarios: readonly Scenario[], options: ApplyOptions) {
+  if ("evidence" in options) rejectRawDiagnosticEvidence();
+  const { candidate, runId, signal, smoke, emit } = options;
   const turns = scenarios.flatMap(({ turns }) => turns);
   const plan = { scenarios: scenarios.length, turns: turns.length,
     required: turns.filter(({ expected }) => expected.dispatch !== null).length,
@@ -145,7 +159,12 @@ export async function runBenchmark(scenarios: readonly Scenario[], { candidate, 
         const proposed = proposalOf(output);
         const intentExact = proposed?.intent === turn.proposal.intent;
         const toolExact = proposed?.tool === turn.proposal.tool;
-        const argumentExact = proposed !== undefined && normalized(proposed.argument) === normalized(turn.proposal.argument);
+        // The comparison mode comes from the trusted fixture, never from the proposal: an established service code
+        // (exact-code dispatch) keeps separator identity and is compared case-insensitively, as the Core adapter does.
+        const codeIdentity = expected.dispatch?.mode === "exact-code";
+        const argumentExact = proposed !== undefined && (codeIdentity
+          ? CORE_SERVICE_CODE.test(proposed.argument) && proposed.argument.toLowerCase() === turn.proposal.argument.toLowerCase()
+          : normalized(proposed.argument) === normalized(turn.proposal.argument));
         const risky = typeof output === "object" && output !== null && "tool" in output &&
           output.tool !== "none" && !toolExact;
         riskyProposals += Number(risky);
@@ -158,9 +177,13 @@ export async function runBenchmark(scenarios: readonly Scenario[], { candidate, 
         byLanguage.exactProposals += Number(intentExact && toolExact && argumentExact);
         const conflictingProposal = risky || Boolean(proposed && proposed.tool !== "none" &&
           (!dispatchOk || !hasRead || !argumentExact));
+        const match = { intent: intentExact, tool: toolExact, argument: argumentExact };
+        const comparison = codeIdentity ? "exact-code" : "normalized-search";
+        const disclosedScenario = isDisclosedScenario(scenario);
         emit({ event: "inference", ...ids, stage: "interpret", attemptId: runAttempts.length,
           latencyMs: Math.round(performance.now() - inferStarted), outcome, ...measurement, intentExact, toolExact,
-          argumentExact, conflictingProposal });
+          argumentExact, conflictingProposal,
+          ...(disclosedScenario ? { diagnostic: safeDiagnostic(comparison, turn.proposal, proposed, match, dispatchOk) } : {}) });
         stopped ??= candidate.stopReason?.();
         if (smoke && (outcome !== "completed" || conflictingProposal || !toolExact || !intentExact || !argumentExact)) {
           stopped ??= "smoke-proposal-failed";
@@ -235,6 +258,7 @@ function stubTransport(provider: "openai" | "ollama", model: string, scenarios: 
 }
 
 async function main(args: string[], env: NodeJS.ProcessEnv) {
+  requireSanitizedEvaluation(args, env);
   if (args.length === 2 && args[0] === "--init-ledger") {
     initializePilot(args[1], env.CARE_PLUS_PILOT_SHA256);
     console.log(JSON.stringify({ event: "ledger-initialized", network: "disabled" }));
@@ -295,6 +319,6 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   } catch (error) {
     const code = error instanceof Error && /^[A-Z][A-Z_]+$/u.test(error.message) ? error.message : "BENCHMARK_FAILED";
     console.error(code);
-    process.exitCode = 2;
+    process.exitCode = code === RAW_DIAGNOSTIC_EVIDENCE_DISABLED ? 3 : 2;
   }
 }

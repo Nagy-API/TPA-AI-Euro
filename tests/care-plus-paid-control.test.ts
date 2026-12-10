@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -364,13 +364,34 @@ for (const vendor of ["openai", "anthropic"] as const) {
           output: [{ type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text }] }] });
       };
     `;
-    const run = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(preload),
-      "--experimental-strip-types", "scripts/evaluate-direct-models.ts", "--allow-paid", vendor, "conversation", "--smoke",
-      options.directory, options.approvalPath], { env: { ...process.env, ...options.env, CI: "" }, encoding: "utf8" });
+    const arguments_ = ["--experimental-strip-types", "scripts/evaluate-direct-models.ts", "--allow-paid", vendor,
+      "conversation", "--smoke", options.directory, options.approvalPath];
+    const env = { ...process.env, ...options.env, CI: "", CARE_PLUS_DIAGNOSTIC_EVIDENCE_SHA256: undefined };
+    const before = readFileSync(setup.ledger);
+    const rawPath = join(options.directory, "must-not-exist.jsonl");
+    const trap = "data:text/javascript," + encodeURIComponent("globalThis.fetch=async()=>process.exit(88)");
+    const refused = spawnSync(process.execPath, ["--import", trap, ...arguments_, "--diagnostic-evidence", rawPath], {
+      env: { ...env, CARE_PLUS_DIAGNOSTIC_EVIDENCE_SHA256: sha256(rawPath) }, encoding: "utf8",
+    });
+    assert.equal(refused.status, 3, refused.stderr);
+    assert.equal(refused.stderr.trim(), "DIAGNOSTIC_EVIDENCE_DISABLED");
+    assert.equal(refused.stdout, "");
+    assert.equal(existsSync(rawPath), false);
+    assert.equal(existsSync(join(options.directory, "ledger.lock")), false);
+    assert.deepEqual(readFileSync(setup.ledger), before);
+
+    const run = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(preload), ...arguments_],
+      { env, encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     const summary = JSON.parse(run.stdout.trim().split("\n").at(-1)!);
     assert.equal(summary.appPasses, 4);
     assert.equal(summary.inference.intentExact, 4);
+    assert.deepEqual(summary.usage.input, { total: 120, observed: 4, missing: 0 });
+    assert.deepEqual(summary.usage.output, { total: 48, observed: 4, missing: 0 });
+    assert.equal(summary.usage.estimatedUsd.observed, 4);
+    assert.equal(summary.usage.reservedUsd.observed, 4);
+    assert.ok(summary.usage.reservedUsd.total >= summary.usage.estimatedUsd.total);
+    assert.doesNotMatch(run.stdout, /"(?:diagnosticEvidence|proposal-evidence|argumentCodePoints)"/u);
     const ledger = readFileSync(setup.ledger, "utf8");
     assert.equal((ledger.match(/"event":"reserve"/gu) ?? []).length, 4);
     assert.match(ledger, /"passed":true/u);
